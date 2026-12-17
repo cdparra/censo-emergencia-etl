@@ -227,3 +227,4 @@ settings.json
 *.sqlite3*
 *.xlsx
 zona_publica/dashboard_censo_actualizado.html
+zona_publica/dashboard_censo.html

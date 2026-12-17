@@ -53,3 +53,36 @@ También se puede elegir la ubicación con `--output`. Si la salida ya existe, s
 `--overwrite` para reemplazarla. Los CSV de entrada deben compartir encabezados dentro de cada
 entidad; sus valores se conservan como texto. Instale las dependencias con
 `python -m pip install -r requirements.txt`.
+
+## Power Query en Excel
+
+El endpoint anónimo de Kobo puede devolver respuestas con datos personales. Por eso, el libro
+compartido no consulta Kobo ni contiene el token o `secret_salt`: el ETL de Python sigue siendo
+el límite de confianza, genera los CSV públicos con sus claves HMAC y cifra los archivos privados
+con la configuración de `settings.json`.
+
+El origen se configura en `PowerQuery/ConfiguracionFuentes.m`, mediante `Fuente`: `"Google Drive"`,
+`"SharePoint"` o `"Local"`. Se consultan exclusivamente CSV anonimizados; no publique
+`zona_restringida` ni los archivos privados.
+
+- **Google Drive**: comparta solo los CSV anonimizados con permiso “Cualquier persona con el
+  enlace”. Reemplace los IDs de ejemplo y, si el enlace contiene `resourcekey=`, copie ese valor
+  también. En un enlace como `https://drive.google.com/file/d/ID_DEL_ARCHIVO/view`, el ID está
+  entre `/d/` y `/view`. Agregue cada parte `_01`, `_02`, etc. a la lista correspondiente.
+- **SharePoint**: configure `UrlSitio` y `RutaCarpeta` con la URL del sitio y la ruta exacta de
+  la carpeta.
+- **Local**: configure `RutaCarpeta` con la ruta local completa que contiene los CSV.
+
+En Excel, cree consultas en blanco desde
+**Datos > Obtener datos > Desde otras fuentes > Consulta en blanco** y pegue el contenido de los
+archivos de `PowerQuery` en el Editor avanzado, creando estas consultas con estos nombres:
+
+1. `ConfiguracionFuentes`: pegue `PowerQuery/ConfiguracionFuentes.m`.
+2. `fxTablaPublica`: pegue `PowerQuery/fxTablaPublica.m`.
+3. `Hogares`, `Familias` y `Personas`: pegue el archivo `.m` correspondiente a cada consulta.
+
+Al actualizar, use credenciales anónimas para los archivos públicos de Google Drive y la cuenta
+organizacional para SharePoint. La opción local usa la carpeta configurada en cada equipo. Las
+consultas prefieren el CSV consolidado (`hogares.csv`) si existe; de lo contrario combinan los
+CSV por partes. Comprueban que los encabezados coincidan y cargan cada entidad en una tabla
+separada. El libro no contiene secretos de Kobo.

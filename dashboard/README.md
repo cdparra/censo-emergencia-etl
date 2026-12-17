@@ -12,6 +12,13 @@ paquetes ni iniciar un servidor. La capa de OpenStreetMap sí requiere conexión
 La marca **Última actualización** muestra la fecha `fecha_envio` más reciente de la hoja `Hogares`.
 Si el campo no está disponible o no tiene fechas válidas, el dashboard lo indica.
 
+En los resúmenes de ingresos por familia y hogar se suman montos representativos de cada integrante
+(i1=500.000, i2=1.500.000, i3=2.500.000, i4=4.000.000 e i5=5.000.000 Gs como mínimo) y cada
+entidad se clasifica una sola vez. `sin_ingresos` cuenta como 0; NR y datos faltantes se excluyen
+cuando hay otros montos. Si no hay montos, se usa «No quiso responder» si todos respondieron NR y
+«Sin dato» en los demás casos. Así, cada total coincide con las familias u hogares incluidos en
+los filtros.
+
 Los archivos se procesan localmente y no se envían a ningún servidor. Para incluir `trab_otro` y
 los detalles adicionales de apoyos en los datos públicos, vuelve a generar los CSV con el ETL y
 actualiza el Excel consolidado. Si un archivo antiguo no contiene alguna de esas columnas, el

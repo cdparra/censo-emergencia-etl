@@ -1,17 +1,15 @@
 import os
-import json
 import hmac
-import base64
 import hashlib
 import requests
 import pandas as pd
 from cryptography.fernet import Fernet
+from proteccion_datos import cargar_configuracion, obtener_fernet
 
 # ==========================================
 # 1. CARGAR CONFIGURACIÓN DESDE settings.json
 # ==========================================
-with open("settings.json", "r", encoding="utf-8") as f:
-    CFG = json.load(f)
+CFG = cargar_configuracion("settings.json")
 
 KOBO_SERVER = CFG["kobo_server"].rstrip("/")
 ASSET_UID = CFG.get("asset_uid") or CFG["asset_uuid"]
@@ -27,17 +25,6 @@ DIR_ZONA2_ANON = CFG.get("dir_zona2_anon", "zona2_dashboard_anon")
 # ==========================================
 # 2. FUNCIONES DE ENCRIPTACIÓN Y ANONIMIZACIÓN
 # ==========================================
-def obtener_fernet(clave_texto: str, salt_texto: str) -> Fernet:
-    """Deriva una llave Fernet segura de 32 bytes a partir de la clave en settings.json."""
-    dk = hashlib.pbkdf2_hmac(
-        "sha256",
-        clave_texto.encode("utf-8"),
-        salt_texto.encode("utf-8"),
-        200_000,
-        dklen=32,
-    )
-    return Fernet(base64.urlsafe_b64encode(dk))
-
 def guardar_csv_encriptado(df: pd.DataFrame, ruta_salida: str, fernet: Fernet):
     """Convierte el DataFrame a CSV en memoria y escribe solo el contenido encriptado."""
     csv_bytes = df.to_csv(index=False).encode("utf-8")

@@ -226,3 +226,4 @@ settings.json
 *.enc
 *.sqlite3*
 *.xlsx
+zona_publica/dashboard_censo_actualizado.html

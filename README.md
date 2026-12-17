@@ -32,3 +32,20 @@ desencriptado.
 Los CSV se escriben como UTF-8 con BOM (`utf-8-sig`) para que Excel en Windows interprete
 correctamente caracteres como `ñ` y tildes. Si Excel muestra `####` en una fecha, amplíe el ancho
 de esa columna; no es un problema de codificación.
+
+## Consolidar bases públicas
+
+`combinar_bases_publicas.py` reúne los archivos `hogares_*.csv`, `familias_*.csv` y
+`personas_*.csv` de `zona_publica` en una sola base SQLite. Concatena las partes de cada
+entidad en tablas separadas (`hogares`, `familias` y `personas`) y conserva sus claves para
+análisis relacional; no aplana las tablas ni duplica hogares por cada persona.
+
+```powershell
+python combinar_bases_publicas.py --help
+python combinar_bases_publicas.py
+python combinar_bases_publicas.py --input-dir zona_publica --output zona_publica/analisis_publica.sqlite3 --overwrite
+```
+
+La salida predeterminada es `zona_publica/analisis_publica.sqlite3`. Los archivos CSV de entrada
+deben compartir los mismos encabezados dentro de cada entidad. Las columnas se almacenan como
+texto para conservar fielmente los valores originales.

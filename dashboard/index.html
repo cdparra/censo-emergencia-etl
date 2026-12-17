@@ -34,7 +34,7 @@
     h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); line-height: 1.2; }
     .hero p { margin: 8px 0 0; color: #e4f3fa; }
     .load-actions { display: flex; flex-wrap: wrap; gap: 9px; }
-    .load-button, .reset {
+    .load-button, .reset, .map-zoom button {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -93,6 +93,9 @@
     .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
     .wide { grid-column: 1 / -1; }
     .panel h2 { margin: 0 0 10px; font-size: 18px; }
+    .chart-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .chart-heading h2 { margin: 0; }
+    .chart-unit { width: auto; min-width: 130px; min-height: 34px; margin: 0; padding: 5px 8px; font-size: 12px; }
     .panel > .note { margin: 0 0 12px; line-height: 1.55; }
     .bar {
       display: grid;
@@ -116,7 +119,18 @@
       cursor: pointer;
     }
     .need.active, .need:hover { color: white; background: var(--blue); border-color: var(--blue); }
-    .map svg { display: block; width: 100%; height: auto; background: #eef5f8; border-radius: 10px; }
+    .map-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .map-zoom { display: flex; gap: 5px; }
+    .map-zoom button { min-width: 34px; min-height: 34px; padding: 3px 8px; color: var(--blue-dark); cursor: pointer; }
+    .map { position: relative; height: 460px; overflow: hidden; background: #e7eef1; border-radius: 10px; }
+    .map-tiles, .map-markers { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .map-tiles img { position: absolute; width: 256px; height: 256px; }
+    .map-markers { pointer-events: none; }
+    .map-attribution { position: absolute; right: 4px; bottom: 3px; z-index: 2; padding: 2px 5px; background: rgb(255 255 255 / 85%); font-size: 11px; }
+    .map-attribution a { color: #075277; }
+    .map-message { position: absolute; left: 10px; bottom: 8px; z-index: 1; padding: 4px 7px; color: #673c00; background: rgb(255 249 225 / 92%); border-radius: 4px; font-size: 12px; }
+    .other-needs { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .other-needs h3 { margin: 0 0 8px; font-size: 15px; }
     .empty { padding: 15px 0; color: var(--muted); font-size: 13px; }
     [hidden] { display: none !important; }
     button:focus-visible, select:focus-visible, input:focus-visible + span {
@@ -158,6 +172,10 @@
           <input id="filesInput" type="file" multiple accept=".csv,text/csv">
           <span>Elegir 6 CSV</span>
         </label>
+        <label class="load-button">
+          <input id="excelInput" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+          <span>Elegir Excel (.xlsx)</span>
+        </label>
       </div>
     </header>
 
@@ -195,12 +213,27 @@
           <div id="sexes"></div>
         </section>
         <section class="panel">
-          <h2>Personas por albergue</h2>
+          <div class="chart-heading">
+            <h2 id="sheltersTitle">Personas por albergue</h2>
+            <select id="shelterUnit" class="chart-unit" aria-label="Unidad para el desglose por albergue">
+              <option value="people">Personas</option>
+              <option value="families">Familias</option>
+              <option value="households">Hogares</option>
+            </select>
+          </div>
           <div id="shelters"></div>
         </section>
         <section class="panel">
-          <h2>Personas por barrio de origen</h2>
+          <div class="chart-heading">
+            <h2 id="neighborhoodsTitle">Personas por barrio de origen</h2>
+            <select id="neighborhoodUnit" class="chart-unit" aria-label="Unidad para el desglose por barrio de origen">
+              <option value="people">Personas</option>
+              <option value="families">Familias</option>
+              <option value="households">Hogares</option>
+            </select>
+          </div>
           <div id="neighborhoods"></div>
+          <p id="neighborhoodScope" class="note" hidden></p>
         </section>
         <section class="panel">
           <h2>Embarazo declarado</h2>
@@ -210,17 +243,38 @@
           <h2>Situación de las familias</h2>
           <div id="familyHealth"></div>
         </section>
+        <section class="panel">
+          <h2>Necesidad de medicamentos</h2>
+          <p class="note">Personas en familias que declaran necesitar medicamentos; el archivo registra esta necesidad a nivel familiar.</p>
+          <div id="medications"></div>
+        </section>
         <section class="panel wide">
           <h2>Navegador de necesidades</h2>
           <p class="note">Una familia puede declarar varias necesidades. Selecciona una categoría para filtrar el desglose y el mapa.</p>
           <div id="needs" class="needs"></div>
           <div id="needDetails"></div>
+          <section id="otherNeedsPanel" class="other-needs" hidden>
+            <h3>Otras necesidades declaradas</h3>
+            <p id="otherNeedsNote" class="note" hidden></p>
+            <div id="otherNeeds"></div>
+          </section>
         </section>
         <section class="panel wide">
           <h2>Mapa de viviendas por cuadrículas agregadas</h2>
-          <p id="mapLabel" class="note"></p>
-          <div id="map" class="map"></div>
-          <p class="note">Las coordenadas se agrupan en celdas aproximadas; solo se muestran las que contienen al menos 3 hogares.</p>
+          <div class="map-toolbar">
+            <p id="mapLabel" class="note"></p>
+            <div class="map-zoom" aria-label="Controles de zoom del mapa">
+              <button id="zoomOut" type="button" aria-label="Alejar mapa">−</button>
+              <button id="zoomIn" type="button" aria-label="Acercar mapa">+</button>
+            </div>
+          </div>
+          <div id="map" class="map">
+            <div id="mapTiles" class="map-tiles" aria-hidden="true"></div>
+            <svg id="mapMarkers" class="map-markers" role="img" aria-label="Concentraciones agregadas de hogares con ubicación"></svg>
+            <span id="mapMessage" class="map-message" hidden></span>
+            <span class="map-attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors</span>
+          </div>
+          <p class="note">Las coordenadas provienen de <code>bg_location</code>, agrupadas en celdas aproximadas; solo se muestran las que contienen al menos 3 hogares. El mapa base requiere conexión a internet.</p>
         </section>
       </div>
     </section>
@@ -247,7 +301,16 @@
       "chapas", "puntales", "terciadas", "carpas", "otro", "ninguna"
     ];
     const $ = id => document.getElementById(id);
-    const state = { households: [], families: [], people: [], selectedNeed: "" };
+    const state = {
+      households: [],
+      families: [],
+      familyColumns: [],
+      people: [],
+      peopleColumns: [],
+      selectedNeed: "",
+      mapZoomOffset: 0,
+      visibleMapHouseholds: []
+    };
 
     function parseCSV(text, name) {
       const input = text.replace(/^\uFEFF/, "");
@@ -307,6 +370,160 @@
       if (missing.length) throw new Error(`${name}: faltan las columnas requeridas ${missing.join(", ")}.`);
     }
 
+    function normalizeZipPath(path) {
+      const parts = [];
+      for (const part of path.split("/")) {
+        if (!part || part === ".") continue;
+        if (part === "..") parts.pop();
+        else parts.push(part);
+      }
+      return parts.join("/");
+    }
+
+    async function readZipEntries(file) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      let endRecord = -1;
+      const searchStart = Math.max(0, bytes.length - 22 - 65535);
+      for (let offset = bytes.length - 22; offset >= searchStart; offset -= 1) {
+        if (view.getUint32(offset, true) === 0x06054b50) {
+          endRecord = offset;
+          break;
+        }
+      }
+      if (endRecord < 0) throw new Error("No se pudo leer el contenedor ZIP del Excel.");
+
+      const entryCount = view.getUint16(endRecord + 10, true);
+      let centralOffset = view.getUint32(endRecord + 16, true);
+      const decoder = new TextDecoder();
+      const entries = new Map();
+      for (let i = 0; i < entryCount; i += 1) {
+        if (view.getUint32(centralOffset, true) !== 0x02014b50) {
+          throw new Error("El Excel contiene una tabla ZIP inválida.");
+        }
+        const method = view.getUint16(centralOffset + 10, true);
+        const compressedSize = view.getUint32(centralOffset + 20, true);
+        const nameLength = view.getUint16(centralOffset + 28, true);
+        const extraLength = view.getUint16(centralOffset + 30, true);
+        const commentLength = view.getUint16(centralOffset + 32, true);
+        const localOffset = view.getUint32(centralOffset + 42, true);
+        const name = decoder.decode(bytes.subarray(centralOffset + 46, centralOffset + 46 + nameLength));
+
+        if (view.getUint32(localOffset, true) !== 0x04034b50) {
+          throw new Error(`No se pudo leer la entrada ${name} del Excel.`);
+        }
+        const localNameLength = view.getUint16(localOffset + 26, true);
+        const localExtraLength = view.getUint16(localOffset + 28, true);
+        const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+        const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+        let content;
+        if (method === 0) {
+          content = compressed;
+        } else if (method === 8 && typeof DecompressionStream !== "undefined") {
+          const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+          content = new Uint8Array(await new Response(stream).arrayBuffer());
+        } else {
+          throw new Error(`El Excel usa un método de compresión no compatible (${method}).`);
+        }
+        entries.set(name, content);
+        centralOffset += 46 + nameLength + extraLength + commentLength;
+      }
+      return entries;
+    }
+
+    function zipText(entries, name) {
+      const content = entries.get(name);
+      return content ? new TextDecoder().decode(content) : null;
+    }
+
+    function parseWorksheet(xml, sharedStrings, sheetName) {
+      const documentXml = new DOMParser().parseFromString(xml, "application/xml");
+      if (documentXml.querySelector("parsererror")) throw new Error(`La hoja ${sheetName} contiene XML inválido.`);
+      const rows = [];
+      for (const rowElement of documentXml.getElementsByTagNameNS("*", "row")) {
+        const values = [];
+        for (const cell of rowElement.getElementsByTagNameNS("*", "c")) {
+          const reference = cell.getAttribute("r") || "";
+          const letters = reference.match(/^[A-Z]+/i)?.[0] || "";
+          let column = 0;
+          for (const letter of letters.toUpperCase()) column = column * 26 + letter.charCodeAt(0) - 64;
+          column -= 1;
+          if (column < 0) continue;
+
+          const type = cell.getAttribute("t");
+          let value = "";
+          if (type === "inlineStr") {
+            value = [...cell.getElementsByTagNameNS("*", "t")].map(node => node.textContent || "").join("");
+          } else {
+            value = cell.getElementsByTagNameNS("*", "v")[0]?.textContent || "";
+            if (type === "s" && value !== "") value = sharedStrings[Number(value)] ?? "";
+            if (type === "b") value = value === "1" ? "true" : "false";
+          }
+          values[column] = value;
+        }
+        if (values.some(value => value !== undefined && value !== "")) rows.push(values);
+      }
+
+      if (!rows.length) throw new Error(`La hoja ${sheetName} está vacía.`);
+      const headers = rows[0].map(value => String(value ?? "").trim());
+      if (headers.some(value => !value)) throw new Error(`La hoja ${sheetName} tiene una columna sin nombre.`);
+      if (new Set(headers).size !== headers.length) throw new Error(`La hoja ${sheetName} tiene columnas duplicadas.`);
+      return rows.slice(1).map((values, index) => {
+        if (values.length > headers.length && values.slice(headers.length).some(value => value !== undefined && value !== "")) {
+          throw new Error(`La hoja ${sheetName}, fila ${index + 2}, contiene datos fuera de sus encabezados.`);
+        }
+        return Object.fromEntries(headers.map((header, i) => [header, String(values[i] ?? "")]));
+      }).filter(row => Object.values(row).some(value => value !== ""));
+    }
+
+    async function readWorkbook(file) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("Este navegador no puede descomprimir Excel localmente. Usa una versión reciente de Chrome o Edge, o carga los CSV.");
+      }
+      const entries = await readZipEntries(file);
+      const workbookXml = zipText(entries, "xl/workbook.xml");
+      const relationshipsXml = zipText(entries, "xl/_rels/workbook.xml.rels");
+      if (!workbookXml || !relationshipsXml) throw new Error("El archivo no parece ser un Excel .xlsx válido.");
+
+      const workbook = new DOMParser().parseFromString(workbookXml, "application/xml");
+      const relationships = new DOMParser().parseFromString(relationshipsXml, "application/xml");
+      if (workbook.querySelector("parsererror") || relationships.querySelector("parsererror")) {
+        throw new Error("No se pudieron leer las hojas del Excel.");
+      }
+      const targets = new Map(
+        [...relationships.getElementsByTagNameNS("*", "Relationship")]
+          .map(item => [item.getAttribute("Id"), item.getAttribute("Target")])
+      );
+      const sharedXml = zipText(entries, "xl/sharedStrings.xml");
+      const sharedStrings = sharedXml
+        ? [...new DOMParser().parseFromString(sharedXml, "application/xml").getElementsByTagNameNS("*", "si")]
+          .map(item => [...item.getElementsByTagNameNS("*", "t")].map(node => node.textContent || "").join(""))
+        : [];
+      const sheets = new Map();
+      for (const sheet of workbook.getElementsByTagNameNS("*", "sheet")) {
+        const name = sheet.getAttribute("name") || "";
+        if (!["hogares", "familias", "personas"].includes(name.toLowerCase())) continue;
+        const relationId = sheet.getAttribute("r:id") || sheet.getAttributeNS(
+          "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+          "id"
+        );
+        const target = targets.get(relationId);
+        if (!target) continue;
+        const path = normalizeZipPath(target.startsWith("/") ? target : `xl/${target}`);
+        const xml = zipText(entries, path);
+        if (xml) sheets.set(name.toLowerCase(), parseWorksheet(xml, sharedStrings, name));
+      }
+
+      for (const name of ["hogares", "familias", "personas"]) {
+        if (!sheets.has(name)) throw new Error(`El Excel debe incluir una hoja llamada "${name}".`);
+      }
+      return {
+        households: sheets.get("hogares"),
+        families: sheets.get("familias"),
+        people: sheets.get("personas")
+      };
+    }
+
     function normalized(value) {
       const result = String(value ?? "").trim();
       return !result || result.toLowerCase() === "nr" ? "Sin dato" : result;
@@ -319,7 +536,7 @@
     }
 
     function parsePoint(household) {
-      const point = household.start_geopoint || household.bg_location || "";
+      const point = household.bg_location || "";
       const parts = point.trim().split(/\s+/).slice(0, 2).map(Number);
       if (parts.length !== 2 || !parts.every(Number.isFinite)) return null;
       const [lat, lon] = parts;
@@ -364,19 +581,32 @@
       const households = [...parsed.get("hogares_01.csv"), ...parsed.get("hogares_02.csv")];
       const families = [...parsed.get("familias_01.csv"), ...parsed.get("familias_02.csv")];
       const people = [...parsed.get("personas_01.csv"), ...parsed.get("personas_02.csv")];
-      requiredColumns(households, "hogares", ["hh_key", "albergue"]);
+      applyDataset(households, families, people, "CSV");
+    }
+
+    async function loadExcel(file) {
+      setStatus("Leyendo y validando las hojas del Excel…", "");
+      const { households, families, people } = await readWorkbook(file);
+      applyDataset(households, families, people, "Excel");
+    }
+
+    function applyDataset(households, families, people, format) {
+      requiredColumns(households, "hogares", ["hh_key", "albergue", "bg_location"]);
       requiredColumns(families, "familias", ["fam_key", "hh_key", "barrio", "necesidades"]);
       requiredColumns(people, "personas", ["person_key", "fam_key", "hh_key", "sexo", "edad", "embarazada"]);
 
       state.households = households.map(row => ({ ...row, point: parsePoint(row) }));
       state.families = families;
+      state.familyColumns = families.length ? Object.keys(families[0]) : [];
       state.people = people.map(row => ({ ...row, age: numberOrNull(row.edad) }));
+      state.peopleColumns = people.length ? Object.keys(people[0]) : [];
       state.selectedNeed = "";
+      state.mapZoomOffset = 0;
       populateFilters();
       $("dashboard").hidden = false;
       render();
       setStatus(
-        `Datos cargados: ${households.length.toLocaleString("es")} hogares, ${families.length.toLocaleString("es")} familias y ${people.length.toLocaleString("es")} personas.`,
+        `${format} cargado: ${households.length.toLocaleString("es")} hogares, ${families.length.toLocaleString("es")} familias y ${people.length.toLocaleString("es")} personas.`,
         "success"
       );
     }
@@ -440,12 +670,70 @@
       return new Set(String(family.necesidades || "").toLowerCase().split(/[\s,;|]+/).filter(Boolean));
     }
 
+    function otherNeedsValue(family) {
+      return [family.necesidades_otros, family.necesidades_otro]
+        .find(value => String(value ?? "").trim() !== "") ?? "";
+    }
+
+    function isYes(value) {
+      return ["si", "sí", "yes", "1", "true"].includes(String(value ?? "").trim().toLowerCase());
+    }
+
+    function isMedicationNeed(value) {
+      const normalizedValue = String(value ?? "").trim().toLowerCase();
+      return Boolean(normalizedValue) && !["no", "0", "false", "nr", "n/a"].includes(normalizedValue);
+    }
+
+    function peopleMedicationCounts(people, familyById) {
+      const personNeedField = state.peopleColumns.find(column =>
+        ["necesita_medicamentos", "necesita_medicamento", "medicamentos", "medicacion"].includes(column.toLowerCase())
+      );
+      const counts = new Map();
+      for (const person of people) {
+        const family = familyById.get(person.fam_key);
+        let label;
+        if (personNeedField) {
+          if (!isMedicationNeed(person[personNeedField])) continue;
+          label = person.medic_tipo || person.medicamento_tipo || person.tipo_medicamento ||
+            (isYes(person[personNeedField]) ? "Tipo no especificado" : person[personNeedField]);
+        } else {
+          if (!family || !isYes(family.hay_med)) continue;
+          label = family.medic_tipo || "Tipo no especificado";
+        }
+        const category = normalized(label);
+        counts.set(category, (counts.get(category) || 0) + 1);
+      }
+      return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"));
+    }
+
+    function householdsByNeighborhood(families) {
+      const householdIdsByNeighborhood = new Map();
+      for (const family of families) {
+        const neighborhood = normalized(family.barrio);
+        if (!householdIdsByNeighborhood.has(neighborhood)) householdIdsByNeighborhood.set(neighborhood, new Set());
+        householdIdsByNeighborhood.get(neighborhood).add(family.hh_key);
+      }
+      return [...householdIdsByNeighborhood]
+        .map(([neighborhood, householdIds]) => [neighborhood, householdIds.size])
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"));
+    }
+
     function ageGroupMatches(person, group) {
       if (!group) return true;
       if (group === "unknown") return person.age === null;
       if (group === "under18") return person.age !== null && person.age < 18;
       if (group === "18to59") return person.age !== null && person.age >= 18 && person.age < 60;
       return person.age !== null && person.age >= 60;
+    }
+
+    function mercatorPoint(lat, lon, zoom) {
+      const size = 256 * 2 ** zoom;
+      const boundedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+      const sinLat = Math.sin(boundedLat * Math.PI / 180);
+      return {
+        x: (lon + 180) / 360 * size,
+        y: (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * size
+      };
     }
 
     function renderMap(households) {
@@ -456,53 +744,80 @@
         grouped.set(cell, (grouped.get(cell) || 0) + 1);
       }
       const visible = [...grouped].filter(([, count]) => count >= 3);
-      $("mapLabel").textContent = `${points.length.toLocaleString("es")} hogares con ubicación; ${visible.length.toLocaleString("es")} celdas visibles (mínimo 3 hogares).`;
-      const container = $("map");
-      container.replaceChildren();
+      $("mapLabel").textContent = `${points.length.toLocaleString("es")} hogares con bg_location; ${visible.length.toLocaleString("es")} celdas visibles (mínimo 3 hogares).`;
+      const tiles = $("mapTiles");
+      const svg = $("mapMarkers");
+      const message = $("mapMessage");
+      tiles.replaceChildren();
+      svg.replaceChildren();
+      message.hidden = true;
+      state.visibleMapHouseholds = households;
       if (!visible.length) {
-        container.append(Object.assign(document.createElement("p"), { className: "empty", textContent: "No hay celdas con suficientes hogares ubicados para mostrarlas." }));
+        message.textContent = "No hay celdas con suficientes hogares ubicados para mostrarlas.";
+        message.hidden = false;
         return;
       }
 
+      const map = $("map");
+      const width = Math.max(map.clientWidth, 320);
+      const height = Math.max(map.clientHeight, 300);
       const coords = visible.map(([cell]) => cell.split(",").map(Number));
-      const minLat = Math.min(...coords.map(point => point[0]));
-      const maxLat = Math.max(...coords.map(point => point[0]));
-      const minLon = Math.min(...coords.map(point => point[1]));
-      const maxLon = Math.max(...coords.map(point => point[1]));
-      const latSpan = Math.max(maxLat - minLat, 0.002);
-      const lonSpan = Math.max(maxLon - minLon, 0.002);
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 900 440");
-      svg.setAttribute("role", "img");
-      svg.setAttribute("aria-label", "Concentraciones agregadas de hogares con ubicación");
+      const projected = coords.map(([lat, lon]) => mercatorPoint(lat, lon, 0));
+      const minX = Math.min(...projected.map(point => point.x));
+      const maxX = Math.max(...projected.map(point => point.x));
+      const minY = Math.min(...projected.map(point => point.y));
+      const maxY = Math.max(...projected.map(point => point.y));
+      const spanX = Math.max(maxX - minX, 0.0001);
+      const spanY = Math.max(maxY - minY, 0.0001);
+      const fitZoom = Math.floor(Math.log2(Math.min((width - 72) / spanX, (height - 72) / spanY)));
+      const zoom = Math.max(3, Math.min(18, fitZoom + state.mapZoomOffset));
+      const scale = 2 ** zoom;
+      const center = {
+        x: (minX + maxX) / 2 * scale,
+        y: (minY + maxY) / 2 * scale
+      };
+      svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
 
-      for (let i = 0; i <= 5; i += 1) {
-        const x = 55 + i * 158;
-        const y = 55 + i * 62;
-        for (const [x1, y1, x2, y2] of [[x, 50, x, 360], [55, y, 845, y]]) {
-          const line = document.createElementNS(svg.namespaceURI, "line");
-          for (const [key, value] of Object.entries({ x1, y1, x2, y2, stroke: "#c5d6df", "stroke-dasharray": "3 5" })) line.setAttribute(key, value);
-          svg.append(line);
+      const minTileX = Math.floor((center.x - width / 2) / 256);
+      const maxTileX = Math.floor((center.x + width / 2) / 256);
+      const minTileY = Math.max(0, Math.floor((center.y - height / 2) / 256));
+      const maxTileY = Math.min(2 ** zoom - 1, Math.floor((center.y + height / 2) / 256));
+      let tileFailureReported = false;
+      for (let tileY = minTileY; tileY <= maxTileY; tileY += 1) {
+        for (let tileX = minTileX; tileX <= maxTileX; tileX += 1) {
+          const wrappedX = ((tileX % (2 ** zoom)) + 2 ** zoom) % 2 ** zoom;
+          const image = document.createElement("img");
+          image.alt = "";
+          image.loading = "lazy";
+          image.src = `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${tileY}.png`;
+          image.style.left = `${tileX * 256 - (center.x - width / 2)}px`;
+          image.style.top = `${tileY * 256 - (center.y - height / 2)}px`;
+          image.addEventListener("error", () => {
+            if (tileFailureReported) return;
+            tileFailureReported = true;
+            message.textContent = "No se pudieron cargar los mosaicos de OpenStreetMap. Comprueba la conexión a internet.";
+            message.hidden = false;
+          });
+          tiles.append(image);
         }
       }
 
       for (const [cell, count] of visible) {
         const [lat, lon] = cell.split(",").map(Number);
+        const projectedPoint = mercatorPoint(lat, lon, zoom);
         const circle = document.createElementNS(svg.namespaceURI, "circle");
-        const x = 55 + 790 * (lon - minLon) / lonSpan;
-        const y = 360 - 310 * (lat - minLat) / latSpan;
-        circle.setAttribute("cx", String(x));
-        circle.setAttribute("cy", String(y));
-        circle.setAttribute("r", String(Math.min(28, 5 + Math.sqrt(count) * 3)));
+        circle.setAttribute("cx", String(width / 2 + projectedPoint.x - center.x));
+        circle.setAttribute("cy", String(height / 2 + projectedPoint.y - center.y));
+        circle.setAttribute("r", String(Math.min(25, 5 + Math.sqrt(count) * 2.5)));
         circle.setAttribute("fill", "#0876a8");
-        circle.setAttribute("fill-opacity", ".68");
+        circle.setAttribute("fill-opacity", ".65");
         circle.setAttribute("stroke", "#075277");
+        circle.setAttribute("stroke-width", "2");
         const title = document.createElementNS(svg.namespaceURI, "title");
         title.textContent = `${count} hogares`;
         circle.append(title);
         svg.append(circle);
       }
-      container.append(svg);
     }
 
     function render() {
@@ -563,9 +878,27 @@
 
       drawBars("ages", tally(people, row => AGE_GROUPS.find(([, matches]) => matches(row.age))[0]));
       drawBars("sexes", tally(people, row => row.sexo));
-      drawBars("shelters", tally(people, row => householdById.get(row.hh_key)?.albergue));
-      drawBars("neighborhoods", tally(people, row => familyById.get(row.fam_key)?.barrio));
+      const shelterUnit = $("shelterUnit").value;
+      const neighborhoodUnit = $("neighborhoodUnit").value;
+      const unitLabels = { people: "Personas", families: "Familias", households: "Hogares" };
+      $("sheltersTitle").textContent = `${unitLabels[shelterUnit]} por albergue`;
+      $("neighborhoodsTitle").textContent = `${unitLabels[neighborhoodUnit]} por barrio de origen`;
+      drawBars("shelters", tally(
+        shelterUnit === "people" ? people : shelterUnit === "families" ? families : households,
+        row => householdById.get(row.hh_key)?.albergue ?? row.albergue
+      ));
+      drawBars(
+        "neighborhoods",
+        neighborhoodUnit === "people"
+          ? tally(people, row => familyById.get(row.fam_key)?.barrio)
+          : neighborhoodUnit === "families"
+            ? tally(families, row => row.barrio)
+            : householdsByNeighborhood(families)
+      );
+      $("neighborhoodScope").hidden = neighborhoodUnit !== "households";
+      $("neighborhoodScope").textContent = "Un hogar puede incluir familias de más de un barrio, por lo que puede aparecer en varios grupos.";
       drawBars("pregnancies", tally(people, row => row.embarazada));
+      drawBars("medications", peopleMedicationCounts(people, familyById));
       drawBars("familyHealth", [
         ["Con enfermedad declarada", families.filter(row => row.hay_enf === "1").length],
         ["Con discapacidad declarada", families.filter(row => row.hay_discap === "1").length],
@@ -592,6 +925,22 @@
         ? families.filter(row => familyTokens(row).has(state.selectedNeed))
         : families;
       drawBars("needDetails", tally(needFamilies, row => row.necesidades), 12);
+      const otherNeedsPanel = $("otherNeedsPanel");
+      otherNeedsPanel.hidden = state.selectedNeed !== "otro";
+      if (!otherNeedsPanel.hidden) {
+        const note = $("otherNeedsNote");
+        const hasOtherNeedsColumn = state.familyColumns.some(column =>
+          ["necesidades_otros", "necesidades_otro"].includes(column.toLowerCase())
+        );
+        note.hidden = hasOtherNeedsColumn;
+        if (hasOtherNeedsColumn) {
+          const otherFamilies = families.filter(row => familyTokens(row).has("otro"));
+          drawBars("otherNeeds", tally(otherFamilies, otherNeedsValue), 14);
+        } else {
+          note.textContent = "Los datos cargados no contienen las columnas necesidades_otros ni necesidades_otro.";
+          $("otherNeeds").replaceChildren();
+        }
+      }
       const needHouseholdIds = new Set(needFamilies.map(row => row.hh_key));
       renderMap(households.filter(row => !state.selectedNeed || needHouseholdIds.has(row.hh_key)));
     }
@@ -602,10 +951,23 @@
         render();
       });
     }
+    for (const id of ["shelterUnit", "neighborhoodUnit"]) {
+      $(id).addEventListener("change", render);
+    }
     $("reset").addEventListener("click", () => {
       for (const id of ["shelterFilter", "neighborhoodFilter", "sexFilter", "ageFilter"]) $(id).value = "";
+      $("shelterUnit").value = "people";
+      $("neighborhoodUnit").value = "people";
       state.selectedNeed = "";
       render();
+    });
+    $("zoomIn").addEventListener("click", () => {
+      state.mapZoomOffset = Math.min(5, state.mapZoomOffset + 1);
+      renderMap(state.visibleMapHouseholds);
+    });
+    $("zoomOut").addEventListener("click", () => {
+      state.mapZoomOffset = Math.max(-5, state.mapZoomOffset - 1);
+      renderMap(state.visibleMapHouseholds);
     });
 
     $("folderInput").addEventListener("change", async event => {
@@ -620,6 +982,15 @@
       if (!event.target.files.length) return;
       try {
         await loadFiles(event.target.files);
+      } catch (error) {
+        setStatus(error.message, "error");
+      }
+    });
+    $("excelInput").addEventListener("change", async event => {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        await loadExcel(file);
       } catch (error) {
         setStatus(error.message, "error");
       }

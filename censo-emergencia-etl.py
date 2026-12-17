@@ -112,8 +112,6 @@ for sub in submissions:
         "kobo_uuid": raw_hh_id,
         "enc_nombre": get_val(sub, "enc_nombre"),
         "enc_celular": get_val(sub, "enc_celular"),
-        "start_geopoint": get_val(sub, "start-geopoint"),
-        "bg_location": get_val(sub, "bg_location"),
         "observaciones": get_val(sub, "observaciones"),
     })
 
@@ -132,6 +130,8 @@ for sub in submissions:
         "se_mudo": get_val(sub, "se_mudo"),
         "n_fam_total": get_val(sub, "n_fam_total") or len(familias),
         "cont_a": get_val(sub, "cont_a"),
+        "start_geopoint": get_val(sub, "start-geopoint"),
+        "bg_location": get_val(sub, "bg_location"),          
     })
 
     # --- NIVEL 2: FAMILIAS ---

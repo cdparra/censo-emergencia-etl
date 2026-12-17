@@ -24,6 +24,7 @@ los detalles adicionales de apoyos en los datos públicos, vuelve a generar los 
 actualiza el Excel consolidado. Si un archivo antiguo no contiene alguna de esas columnas, el
 dashboard lo indicará en el gráfico correspondiente.
 
-El mapa usa la vista incrustada oficial de OpenStreetMap y envía al servicio el área aproximada
-mostrada, no el archivo de datos. El reporte no incluye `pueblo_indigena` ni `org_base_cual`.
-No selecciones archivos de `zona_restringida` ni de `zona_restringida_desencriptada`.
+El mapa usa la vista incrustada oficial de OpenStreetMap; puedes desplazarla arrastrando el mapa.
+Envía al servicio el área aproximada mostrada, no el archivo de datos. El reporte no incluye
+`pueblo_indigena` ni `org_base_cual`. No selecciones archivos de `zona_restringida` ni de
+`zona_restringida_desencriptada`.

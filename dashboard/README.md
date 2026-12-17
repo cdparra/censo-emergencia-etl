@@ -13,7 +13,7 @@ paquetes ni iniciar un servidor. La capa de OpenStreetMap sí requiere conexión
 
 El navegador solicita permiso para leer los archivos que selecciones. Los CSV públicos se
 procesan localmente y no se envían a ningún servidor. El Excel se lee en el navegador; sus hojas
-deben conservar las columnas del conjunto público. Los mosaicos del mapa se solicitan a
-OpenStreetMap; sus solicitudes revelan las teselas (y el área aproximada) que se muestran, pero
-no transmiten el archivo de datos. No selecciones archivos de `zona_restringida` ni de
-`zona_restringida_desencriptada`.
+deben conservar las columnas del conjunto público. El mapa usa la vista incrustada oficial de
+OpenStreetMap para que las teselas las cargue el propio sitio y evitar bloqueos de uso desde
+`file://`. OpenStreetMap recibe el área aproximada mostrada, pero no los archivos de datos. No
+selecciones archivos de `zona_restringida` ni de `zona_restringida_desencriptada`.

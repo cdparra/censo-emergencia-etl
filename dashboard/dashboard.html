@@ -89,6 +89,7 @@
     }
     .card strong { display: block; color: var(--blue); font-size: 29px; line-height: 1.25; }
     .card span, .note { color: var(--muted); font-size: 12px; }
+    .last-updated { margin: 0 2px 10px; text-align: right; font-weight: 600; }
     .scope { margin: 10px 2px 0; }
     .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
     .wide { grid-column: 1 / -1; }
@@ -227,6 +228,7 @@
         <button id="reset" class="reset" type="button">Restablecer filtros</button>
       </div>
 
+      <p id="lastUpdated" class="note last-updated" aria-live="polite"></p>
       <div id="cards" class="cards" aria-live="polite"></div>
       <p id="scope" class="note scope"></p>
 
@@ -663,6 +665,53 @@
       return [lat, lon];
     }
 
+    function parseSubmissionDate(value) {
+      const text = String(value ?? "").trim();
+      if (!text) return null;
+
+      const isoDate = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[T\s])/);
+      const localDate = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+      const match = isoDate || localDate;
+      if (match) {
+        const year = Number(isoDate ? match[1] : match[3]);
+        const month = Number(match[2]);
+        const day = Number(isoDate ? match[3] : match[1]);
+        const date = new Date(Date.UTC(year, month - 1, day));
+        if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+          return null;
+        }
+        return date;
+      }
+
+      const excelSerial = Number(text);
+      if (Number.isFinite(excelSerial) && excelSerial >= 30000 && excelSerial <= 100000) {
+        return new Date(Date.UTC(1899, 11, 30) + Math.floor(excelSerial) * 86400000);
+      }
+      const date = new Date(text);
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+
+    function updateLatestSubmission(households, columns) {
+      const label = $("lastUpdated");
+      if (!columns.includes("fecha_envio")) {
+        label.textContent = "Última actualización: fecha_envio no disponible";
+        return;
+      }
+
+      const latestDate = households
+        .map(row => parseSubmissionDate(row.fecha_envio))
+        .filter(Boolean)
+        .reduce((latest, date) => !latest || date > latest ? date : latest, null);
+      label.textContent = latestDate
+        ? `Última actualización: ${new Intl.DateTimeFormat("es-PY", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          timeZone: "UTC"
+        }).format(latestDate)}`
+        : "Última actualización: sin fecha disponible";
+    }
+
     function setStatus(message, type) {
       const status = $("status");
       status.replaceChildren();
@@ -716,6 +765,7 @@
 
       state.households = households.map(row => ({ ...row, point: parsePoint(row) }));
       state.householdColumns = households.length ? Object.keys(households[0]) : [];
+      updateLatestSubmission(households, state.householdColumns);
       state.families = families;
       state.familyColumns = families.length ? Object.keys(families[0]) : [];
       state.people = people.map(row => ({ ...row, age: numberOrNull(row.edad) }));

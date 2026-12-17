@@ -9,6 +9,9 @@ paquetes ni iniciar un servidor. La capa de OpenStreetMap sí requiere conexión
 3. Usa los filtros para explorar los indicadores, ingresos, empleo, seguridad, medios de vida,
    apoyos y ubicaciones agregadas.
 
+La marca **Última actualización** muestra la fecha `fecha_envio` más reciente de la hoja `Hogares`.
+Si el campo no está disponible o no tiene fechas válidas, el dashboard lo indica.
+
 Los archivos se procesan localmente y no se envían a ningún servidor. Para incluir `trab_otro` y
 los detalles adicionales de apoyos en los datos públicos, vuelve a generar los CSV con el ETL y
 actualiza el Excel consolidado. Si un archivo antiguo no contiene alguna de esas columnas, el

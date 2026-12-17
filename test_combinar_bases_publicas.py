@@ -1,10 +1,12 @@
 import csv
+import contextlib
+import io
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
-from combinar_bases_publicas import combinar_bases_publicas
+from combinar_bases_publicas import combinar_bases_publicas, main
 
 
 class CombinarBasesPublicasTests(unittest.TestCase):
@@ -99,6 +101,50 @@ class CombinarBasesPublicasTests(unittest.TestCase):
                 combinar_bases_publicas(directorio, entrada, sobrescribir=True)
 
             self.assertEqual(entrada.read_bytes(), contenido_original)
+
+    def test_exporta_excel_con_una_hoja_por_tabla_y_valores_como_texto(self):
+        from openpyxl import load_workbook
+
+        with tempfile.TemporaryDirectory() as temporal:
+            directorio = Path(temporal) / "publica"
+            directorio.mkdir()
+            self.crear_fuentes(directorio)
+            self.escribir_csv(
+                directorio,
+                "personas_03.csv",
+                ["person_key", "fam_key", "nombre"],
+                [["p3", "f3", "=1+1"]],
+            )
+            salida = Path(temporal) / "analisis_publica.xlsx"
+
+            cantidades = combinar_bases_publicas(
+                directorio,
+                salida,
+                formato="excel",
+            )
+
+            self.assertEqual(cantidades, {"hogares": 2, "familias": 2, "personas": 3})
+            libro = load_workbook(salida, read_only=True, data_only=False)
+            try:
+                self.assertEqual(libro.sheetnames, ["hogares", "familias", "personas"])
+                self.assertEqual(libro["personas"]["C2"].value, "Muña")
+                celda_formula = libro["personas"]["C4"]
+                self.assertEqual(celda_formula.value, "=1+1")
+                self.assertEqual(celda_formula.data_type, "s")
+            finally:
+                libro.close()
+
+    def test_cli_permite_elegir_excel_y_usa_extension_predeterminada(self):
+        with tempfile.TemporaryDirectory() as temporal:
+            directorio = Path(temporal) / "publica"
+            directorio.mkdir()
+            self.crear_fuentes(directorio)
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                resultado = main(["--input-dir", str(directorio), "--formato", "excel"])
+
+            self.assertEqual(resultado, 0)
+            self.assertTrue((directorio / "analisis_publica.xlsx").is_file())
 
 
 if __name__ == "__main__":

@@ -81,15 +81,101 @@ def importar_tabla(
     return cantidad
 
 
+def exportar_excel(
+    archivo_salida: Path,
+    archivos_por_tabla: dict[str, list[Path]],
+    sobrescribir: bool,
+) -> dict[str, int]:
+    try:
+        from openpyxl import Workbook
+        from openpyxl.cell import WriteOnlyCell
+    except ImportError as exc:
+        raise ImportError(
+            "La salida Excel requiere openpyxl. Instale las dependencias con "
+            "'python -m pip install -r requirements.txt'."
+        ) from exc
+
+    descriptor, ruta_temporal = tempfile.mkstemp(
+        prefix=f"{archivo_salida.stem}.",
+        suffix=".xlsx",
+        dir=archivo_salida.parent,
+    )
+    os.close(descriptor)
+    ruta_temporal = Path(ruta_temporal)
+
+    try:
+        libro = Workbook(write_only=True)
+        cantidades = {}
+        for nombre_tabla, archivos in archivos_por_tabla.items():
+            encabezado = leer_encabezado(archivos[0])
+            if len(encabezado) > 16_384:
+                raise ValueError(f"{archivos[0].name} excede el máximo de columnas de Excel.")
+
+            hoja = libro.create_sheet(title=nombre_tabla)
+            hoja.append(celdas_como_texto(hoja, encabezado, WriteOnlyCell))
+            cantidad = 0
+
+            for ruta in archivos:
+                if leer_encabezado(ruta) != encabezado:
+                    raise ValueError(
+                        f"Los encabezados de {ruta.name} no coinciden con {archivos[0].name}."
+                    )
+
+                with ruta.open("r", encoding="utf-8-sig", newline="") as archivo:
+                    lector = csv.reader(archivo)
+                    next(lector)
+                    for fila in lector:
+                        if len(fila) != len(encabezado):
+                            raise ValueError(
+                                f"Fila {lector.line_num} de {ruta.name}: se esperaban "
+                                f"{len(encabezado)} columnas y se encontraron {len(fila)}."
+                            )
+                        if cantidad >= 1_048_575:
+                            raise ValueError(
+                                f"La tabla {nombre_tabla} supera el máximo de filas de Excel."
+                            )
+                        if any(len(valor) > 32_767 for valor in fila):
+                            raise ValueError(
+                                f"Fila {lector.line_num} de {ruta.name} contiene una celda "
+                                "que supera el máximo de caracteres de Excel."
+                            )
+                        hoja.append(celdas_como_texto(hoja, fila, WriteOnlyCell))
+                        cantidad += 1
+
+            cantidades[nombre_tabla] = cantidad
+
+        libro.save(ruta_temporal)
+        if sobrescribir:
+            os.replace(ruta_temporal, archivo_salida)
+        else:
+            os.rename(ruta_temporal, archivo_salida)
+        return cantidades
+    finally:
+        if ruta_temporal.exists():
+            ruta_temporal.unlink()
+
+
+def celdas_como_texto(hoja, valores: list[str], crear_celda) -> list:
+    celdas = []
+    for valor in valores:
+        celda = crear_celda(hoja, value=valor)
+        celda.data_type = "s"
+        celdas.append(celda)
+    return celdas
+
+
 def combinar_bases_publicas(
     directorio_entrada: Path,
     archivo_salida: Path,
     sobrescribir: bool = False,
+    formato: str = "sqlite",
 ) -> dict[str, int]:
     directorio_entrada = Path(directorio_entrada)
     archivo_salida = Path(archivo_salida)
     if not directorio_entrada.is_dir():
         raise FileNotFoundError(f"No existe el directorio de entrada: {directorio_entrada}")
+    if formato not in {"sqlite", "excel"}:
+        raise ValueError("El formato debe ser 'sqlite' o 'excel'.")
 
     archivos_por_tabla = {
         tabla: sorted(directorio_entrada.glob(f"{tabla}_*.csv"))
@@ -108,12 +194,20 @@ def combinar_bases_publicas(
     }
     if archivo_salida.resolve() in archivos_fuente:
         raise ValueError("El archivo de salida no puede reemplazar uno de los CSV de entrada.")
+    extensiones_validas = {".xlsx"} if formato == "excel" else {".db", ".sqlite", ".sqlite3"}
+    if archivo_salida.suffix.lower() not in extensiones_validas:
+        raise ValueError(
+            f"La extensión de salida no corresponde al formato '{formato}'."
+        )
     if archivo_salida.exists() and not sobrescribir:
         raise FileExistsError(
             f"El archivo de salida ya existe: {archivo_salida}. Use --overwrite para reemplazarlo."
         )
 
     archivo_salida.parent.mkdir(parents=True, exist_ok=True)
+    if formato == "excel":
+        return exportar_excel(archivo_salida, archivos_por_tabla, sobrescribir)
+
     descriptor, ruta_temporal = tempfile.mkstemp(
         prefix=f"{archivo_salida.name}.",
         suffix=".tmp",
@@ -151,14 +245,15 @@ def combinar_bases_publicas(
 def construir_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Combina los CSV públicos _01/_02 en un archivo SQLite con tablas "
-            "separadas para hogares, familias y personas."
+            "Combina los CSV públicos _01/_02 en una base SQLite o un libro Excel "
+            "con hojas separadas para hogares, familias y personas."
         ),
         epilog=(
             "Ejemplos:\n"
             "  python combinar_bases_publicas.py\n"
-            "  python combinar_bases_publicas.py --input-dir zona_publica "
-            "--output zona_publica/analisis_publica.sqlite3 --overwrite"
+            "  python combinar_bases_publicas.py --format sqlite\n"
+            "  python combinar_bases_publicas.py --format excel "
+            "--output zona_publica/analisis_publica.xlsx"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -171,12 +266,19 @@ def construir_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output",
         type=Path,
-        help="Ruta del archivo SQLite de salida (predeterminado: <input-dir>/analisis_publica.sqlite3).",
+        help="Ruta de salida; la extensión debe corresponder al formato elegido.",
+    )
+    parser.add_argument(
+        "--format",
+        "--formato",
+        choices=("sqlite", "excel"),
+        default="sqlite",
+        help="Formato del archivo resultante (predeterminado: sqlite).",
     )
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="Reemplaza el archivo SQLite de salida si ya existe.",
+        help="Reemplaza el archivo de salida si ya existe.",
     )
     return parser
 
@@ -184,19 +286,21 @@ def construir_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = construir_parser()
     args = parser.parse_args(argv)
-    archivo_salida = args.output or args.input_dir / "analisis_publica.sqlite3"
+    extension = ".xlsx" if args.format == "excel" else ".sqlite3"
+    archivo_salida = args.output or args.input_dir / f"analisis_publica{extension}"
 
     try:
         cantidades = combinar_bases_publicas(
             args.input_dir,
             archivo_salida,
             args.overwrite,
+            args.format,
         )
-    except (OSError, sqlite3.Error, csv.Error, ValueError) as exc:
+    except (ImportError, OSError, sqlite3.Error, csv.Error, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    print(f"Base SQLite creada: {archivo_salida}")
+    print(f"Archivo {args.format} creado: {archivo_salida}")
     for tabla, cantidad in cantidades.items():
         print(f"{tabla}: {cantidad} registros")
     return 0

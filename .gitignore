@@ -224,4 +224,5 @@ __marimo__/
 settings.json
 *.csv
 *.enc
-zona_publica/analisis_publica.sqlite3*
+*.sqlite3*
+*.xlsx

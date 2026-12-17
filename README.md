@@ -36,16 +36,20 @@ de esa columna; no es un problema de codificación.
 ## Consolidar bases públicas
 
 `combinar_bases_publicas.py` reúne los archivos `hogares_*.csv`, `familias_*.csv` y
-`personas_*.csv` de `zona_publica` en una sola base SQLite. Concatena las partes de cada
-entidad en tablas separadas (`hogares`, `familias` y `personas`) y conserva sus claves para
-análisis relacional; no aplana las tablas ni duplica hogares por cada persona.
+`personas_*.csv` de `zona_publica` en un solo archivo SQLite o Excel. Concatena las partes de
+cada entidad en tablas u hojas separadas (`hogares`, `familias` y `personas`) y conserva sus
+claves para análisis relacional; no aplana las tablas ni duplica hogares por cada persona.
 
 ```powershell
 python combinar_bases_publicas.py --help
 python combinar_bases_publicas.py
-python combinar_bases_publicas.py --input-dir zona_publica --output zona_publica/analisis_publica.sqlite3 --overwrite
+python combinar_bases_publicas.py --format sqlite
+python combinar_bases_publicas.py --format excel
 ```
 
-La salida predeterminada es `zona_publica/analisis_publica.sqlite3`. Los archivos CSV de entrada
-deben compartir los mismos encabezados dentro de cada entidad. Las columnas se almacenan como
-texto para conservar fielmente los valores originales.
+SQLite es el formato predeterminado y genera `zona_publica/analisis_publica.sqlite3`;
+`--format excel` o `--formato excel` genera `zona_publica/analisis_publica.xlsx` con tres hojas.
+También se puede elegir la ubicación con `--output`. Si la salida ya existe, se debe indicar
+`--overwrite` para reemplazarla. Los CSV de entrada deben compartir encabezados dentro de cada
+entidad; sus valores se conservan como texto. Instale las dependencias con
+`python -m pip install -r requirements.txt`.

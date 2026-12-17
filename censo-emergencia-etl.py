@@ -210,9 +210,12 @@ for sub in submissions:
             # Medios de vida y apoyos
             "perdio_ingreso": get_val(fam, "perdio_ingreso"),
             "apoyo_estado": get_val(fam, "apoyo_estado"),
+            "apoyo_estado_otro": get_val(fam, "apoyo_estado_otro"),
             "apoyo_evac": get_val(fam, "apoyo_evac"),
             "apoyo_evac_tipo": get_val(fam, "apoyo_evac_tipo"),
+            "apoyo_evac_otro": get_val(fam, "apoyo_evac_otro"),
             "apoyo_evac_quien": get_val(fam, "apoyo_evac_quien"),
+            "apoyo_evac_quien_otra": get_val(fam, "apoyo_evac_quien_otra"),
             "destino": get_val(fam, "destino"),
             # Totales y alertas calculadas
             "t_total": get_val(fam, "t_total"),
@@ -242,7 +245,6 @@ for sub in submissions:
                 "nro_ci": get_val(per, "nro_ci"),
                 "anio_nac": get_val(per, "anio_nac"),
                 "pueblo_indigena": get_val(per, "pueblo_indigena"),
-                "trab_otro": get_val(per, "trab_otro"),
                 "actividades_nna_otra": get_val(per, "actividades_nna_otra"),
             })
 
@@ -264,6 +266,7 @@ for sub in submissions:
                 "embarazada": get_val(per, "embarazada"),
                 "escolar": get_val(per, "escolar"),
                 "trab_principal": get_val(per, "trab_principal"),
+                "trab_otro": get_val(per, "trab_otro"),
                 "trab_rem": get_val(per, "trab_rem"),
                 "ingreso": get_val(per, "ingreso"),
                 "actividades_nna": get_val(per, "actividades_nna"),

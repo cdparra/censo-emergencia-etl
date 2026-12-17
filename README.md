@@ -54,6 +54,17 @@ También se puede elegir la ubicación con `--output`. Si la salida ya existe, s
 entidad; sus valores se conservan como texto. Instale las dependencias con
 `python -m pip install -r requirements.txt`.
 
+## Dashboard local
+
+Abre `dashboard/dashboard.html` directamente en Chrome o Edge, sin servidor. Carga la carpeta
+`zona_publica` o el Excel consolidado con las hojas `hogares`, `familias` y `personas`.
+OpenStreetMap requiere conexión; los datos del censo se procesan localmente.
+
+El ETL incluye `trab_otro` y las respuestas de detalle de medios de vida y apoyos en las tablas
+públicas para alimentar los gráficos. `pueblo_indigena` y `org_base_cual` permanecen en la zona
+privada y no se incluyen en el reporte. Regenera los CSV/Excel públicos después de actualizar los
+datos para ver las columnas nuevas.
+
 ## Power Query en Excel
 
 El endpoint anónimo de Kobo puede devolver respuestas con datos personales. Por eso, el libro

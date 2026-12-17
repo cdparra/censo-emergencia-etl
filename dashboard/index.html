@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Dashboard local para explorar los CSV públicos del censo de emergencia.">
+  <title>Censo de emergencia | Dashboard</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: #17364b;
+      background: #f2f6f9;
+      --blue: #0876a8;
+      --blue-dark: #075277;
+      --line: #dce6ed;
+      --muted: #61798a;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, select { font: inherit; }
+    .wrap { width: min(1320px, 100%); margin: 0 auto; padding: 22px; }
+    .hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 26px;
+      color: white;
+      background: linear-gradient(115deg, #075277, #1689b6);
+      border-radius: 18px;
+    }
+    h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); line-height: 1.2; }
+    .hero p { margin: 8px 0 0; color: #e4f3fa; }
+    .load-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+    .load-button, .reset {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      padding: 9px 14px;
+      color: var(--blue-dark);
+      font-weight: 700;
+      text-align: center;
+      background: white;
+      border: 1px solid #d5e6ee;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    .load-button:hover, .reset:hover { background: #eaf5fa; }
+    .load-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .status { min-height: 24px; margin: 12px 2px 4px; color: var(--muted); }
+    .status.error { color: #a52b2b; font-weight: 650; }
+    .status.success { color: #17653b; }
+    .filters {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(140px, 1fr)) auto;
+      align-items: end;
+      gap: 12px;
+      margin: 10px 0 16px;
+      padding: 16px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+    .filters label { color: #365367; font-size: 13px; font-weight: 700; }
+    select {
+      display: block;
+      width: 100%;
+      min-height: 40px;
+      margin-top: 5px;
+      padding: 7px 10px;
+      color: #17364b;
+      background: white;
+      border: 1px solid #c9d7e0;
+      border-radius: 8px;
+    }
+    .reset { color: white; background: var(--blue); border-color: var(--blue); }
+    .reset:hover { color: white; background: var(--blue-dark); }
+    .cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+    .card, .panel {
+      min-width: 0;
+      padding: 17px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: 0 2px 8px rgb(22 57 78 / 5%);
+    }
+    .card strong { display: block; color: var(--blue); font-size: 29px; line-height: 1.25; }
+    .card span, .note { color: var(--muted); font-size: 12px; }
+    .scope { margin: 10px 2px 0; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+    .wide { grid-column: 1 / -1; }
+    .panel h2 { margin: 0 0 10px; font-size: 18px; }
+    .panel > .note { margin: 0 0 12px; line-height: 1.55; }
+    .bar {
+      display: grid;
+      grid-template-columns: minmax(110px, 34%) 1fr 54px;
+      align-items: center;
+      gap: 9px;
+      margin: 9px 0;
+      font-size: 13px;
+    }
+    .bar-label { overflow-wrap: anywhere; }
+    .track { height: 17px; overflow: hidden; background: #e7f1f6; border-radius: 5px; }
+    .fill { height: 100%; background: linear-gradient(90deg, #0876a8, #42a8c9); border-radius: inherit; }
+    .num { color: #365367; text-align: right; font-variant-numeric: tabular-nums; }
+    .needs { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
+    .need {
+      padding: 7px 10px;
+      color: #075277;
+      background: #eaf5fa;
+      border: 1px solid #c3deea;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .need.active, .need:hover { color: white; background: var(--blue); border-color: var(--blue); }
+    .map svg { display: block; width: 100%; height: auto; background: #eef5f8; border-radius: 10px; }
+    .empty { padding: 15px 0; color: var(--muted); font-size: 13px; }
+    [hidden] { display: none !important; }
+    button:focus-visible, select:focus-visible, input:focus-visible + span {
+      outline: 3px solid #edaa37;
+      outline-offset: 2px;
+    }
+    @media (max-width: 900px) {
+      .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .filters { grid-template-columns: repeat(2, minmax(140px, 1fr)); }
+      .reset { grid-column: 1 / -1; }
+    }
+    @media (max-width: 620px) {
+      .wrap { padding: 10px; }
+      .hero { align-items: flex-start; flex-direction: column; padding: 20px; }
+      .filters, .grid { grid-template-columns: 1fr; }
+      .wide { grid-column: auto; }
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .card { padding: 13px; }
+      .card strong { font-size: 25px; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .fill { transition: width 180ms ease-out; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <div>
+        <h1>Censo de familias en refugios</h1>
+        <p>Exploración local de los CSV públicos · Sin subir datos ni usar un servidor</p>
+      </div>
+      <div class="load-actions">
+        <label class="load-button">
+          <input id="folderInput" type="file" webkitdirectory multiple accept=".csv,text/csv">
+          <span>Elegir carpeta zona_publica</span>
+        </label>
+        <label class="load-button">
+          <input id="filesInput" type="file" multiple accept=".csv,text/csv">
+          <span>Elegir 6 CSV</span>
+        </label>
+      </div>
+    </header>
+
+    <p id="status" class="status" role="status" aria-live="polite">
+      Para comenzar, elige la carpeta <strong>zona_publica</strong> o selecciona sus seis archivos CSV. Los archivos se procesan solo en este navegador.
+    </p>
+
+    <section id="dashboard" hidden aria-label="Indicadores del censo">
+      <div class="filters">
+        <label>Albergue<select id="shelterFilter"><option value="">Todos</option></select></label>
+        <label>Barrio de origen<select id="neighborhoodFilter"><option value="">Todos</option></select></label>
+        <label>Sexo<select id="sexFilter"><option value="">Todos</option></select></label>
+        <label>Grupo de edad
+          <select id="ageFilter">
+            <option value="">Todas las edades</option>
+            <option value="under18">Menores de 18</option>
+            <option value="18to59">18 a 59</option>
+            <option value="60plus">60 o más</option>
+            <option value="unknown">Sin dato</option>
+          </select>
+        </label>
+        <button id="reset" class="reset" type="button">Restablecer filtros</button>
+      </div>
+
+      <div id="cards" class="cards" aria-live="polite"></div>
+      <p id="scope" class="note scope"></p>
+
+      <div class="grid">
+        <section class="panel">
+          <h2>Distribución por edad</h2>
+          <div id="ages"></div>
+        </section>
+        <section class="panel">
+          <h2>Distribución por sexo</h2>
+          <div id="sexes"></div>
+        </section>
+        <section class="panel">
+          <h2>Personas por albergue</h2>
+          <div id="shelters"></div>
+        </section>
+        <section class="panel">
+          <h2>Personas por barrio de origen</h2>
+          <div id="neighborhoods"></div>
+        </section>
+        <section class="panel">
+          <h2>Embarazo declarado</h2>
+          <div id="pregnancies"></div>
+        </section>
+        <section class="panel">
+          <h2>Situación de las familias</h2>
+          <div id="familyHealth"></div>
+        </section>
+        <section class="panel wide">
+          <h2>Navegador de necesidades</h2>
+          <p class="note">Una familia puede declarar varias necesidades. Selecciona una categoría para filtrar el desglose y el mapa.</p>
+          <div id="needs" class="needs"></div>
+          <div id="needDetails"></div>
+        </section>
+        <section class="panel wide">
+          <h2>Mapa de viviendas por cuadrículas agregadas</h2>
+          <p id="mapLabel" class="note"></p>
+          <div id="map" class="map"></div>
+          <p class="note">Las coordenadas se agrupan en celdas aproximadas; solo se muestran las que contienen al menos 3 hogares.</p>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    "use strict";
+
+    const REQUIRED_FILES = [
+      "hogares_01.csv", "hogares_02.csv",
+      "familias_01.csv", "familias_02.csv",
+      "personas_01.csv", "personas_02.csv"
+    ];
+    const AGE_GROUPS = [
+      ["0 a 4", age => age !== null && age < 5],
+      ["5 a 11", age => age !== null && age >= 5 && age < 12],
+      ["12 a 17", age => age !== null && age >= 12 && age < 18],
+      ["18 a 59", age => age !== null && age >= 18 && age < 60],
+      ["60 o más", age => age !== null && age >= 60],
+      ["Sin dato", age => age === null]
+    ];
+    const NEED_CATEGORIES = [
+      "agua", "alimentos", "medicamentos", "abrigo", "higiene", "kit_de_limpieza",
+      "chapas", "puntales", "terciadas", "carpas", "otro", "ninguna"
+    ];
+    const $ = id => document.getElementById(id);
+    const state = { households: [], families: [], people: [], selectedNeed: "" };
+
+    function parseCSV(text, name) {
+      const input = text.replace(/^\uFEFF/, "");
+      const rows = [];
+      let row = [];
+      let field = "";
+      let quoted = false;
+
+      for (let i = 0; i < input.length; i += 1) {
+        const char = input[i];
+        if (quoted) {
+          if (char === '"' && input[i + 1] === '"') {
+            field += '"';
+            i += 1;
+          } else if (char === '"') {
+            quoted = false;
+          } else {
+            field += char;
+          }
+        } else if (char === '"' && field.length === 0) {
+          quoted = true;
+        } else if (char === ",") {
+          row.push(field);
+          field = "";
+        } else if (char === "\n" || char === "\r") {
+          if (char === "\r" && input[i + 1] === "\n") i += 1;
+          row.push(field);
+          if (row.some(value => value !== "")) rows.push(row);
+          row = [];
+          field = "";
+        } else {
+          field += char;
+        }
+      }
+
+      if (quoted) throw new Error(`${name}: hay un campo entre comillas sin cerrar.`);
+      if (field !== "" || row.length > 0) {
+        row.push(field);
+        if (row.some(value => value !== "")) rows.push(row);
+      }
+      if (rows.length === 0) throw new Error(`${name}: el archivo está vacío.`);
+
+      const headers = rows[0].map(value => value.trim());
+      if (headers.some(value => !value)) throw new Error(`${name}: hay una columna sin nombre.`);
+      if (new Set(headers).size !== headers.length) throw new Error(`${name}: hay columnas duplicadas.`);
+      return rows.slice(1).map((values, index) => {
+        if (values.length !== headers.length) {
+          throw new Error(`${name}, fila ${index + 2}: se esperaban ${headers.length} columnas y hay ${values.length}.`);
+        }
+        return Object.fromEntries(headers.map((header, i) => [header, values[i]]));
+      });
+    }
+
+    function requiredColumns(rows, name, columns) {
+      const available = new Set(rows.length ? Object.keys(rows[0]) : []);
+      const missing = columns.filter(column => !available.has(column));
+      if (missing.length) throw new Error(`${name}: faltan las columnas requeridas ${missing.join(", ")}.`);
+    }
+
+    function normalized(value) {
+      const result = String(value ?? "").trim();
+      return !result || result.toLowerCase() === "nr" ? "Sin dato" : result;
+    }
+
+    function numberOrNull(value) {
+      if (value === undefined || value === null || String(value).trim() === "") return null;
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    }
+
+    function parsePoint(household) {
+      const point = household.start_geopoint || household.bg_location || "";
+      const parts = point.trim().split(/\s+/).slice(0, 2).map(Number);
+      if (parts.length !== 2 || !parts.every(Number.isFinite)) return null;
+      const [lat, lon] = parts;
+      if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+      return [lat, lon];
+    }
+
+    function setStatus(message, type) {
+      const status = $("status");
+      status.replaceChildren();
+      status.textContent = message;
+      status.className = `status${type ? ` ${type}` : ""}`;
+    }
+
+    async function loadFiles(fileList) {
+      const filesByName = new Map();
+      for (const file of fileList) {
+        if (file.name.toLowerCase().endsWith(".csv")) filesByName.set(file.name.toLowerCase(), file);
+      }
+      const missing = REQUIRED_FILES.filter(name => !filesByName.has(name));
+      if (missing.length) {
+        throw new Error(`No se encontraron los seis CSV públicos. Faltan: ${missing.join(", ")}.`);
+      }
+
+      setStatus("Leyendo y validando los seis archivos…", "");
+      const parsed = new Map();
+      for (const name of REQUIRED_FILES) {
+        const file = filesByName.get(name);
+        parsed.set(name, parseCSV(await file.text(), name));
+      }
+
+      for (const prefix of ["hogares", "familias", "personas"]) {
+        const first = parsed.get(`${prefix}_01.csv`);
+        const second = parsed.get(`${prefix}_02.csv`);
+        const firstHeaders = first.length ? Object.keys(first[0]) : [];
+        const secondHeaders = second.length ? Object.keys(second[0]) : [];
+        if (firstHeaders.join("\u0000") !== secondHeaders.join("\u0000")) {
+          throw new Error(`${prefix}_01.csv y ${prefix}_02.csv no tienen los mismos encabezados.`);
+        }
+      }
+
+      const households = [...parsed.get("hogares_01.csv"), ...parsed.get("hogares_02.csv")];
+      const families = [...parsed.get("familias_01.csv"), ...parsed.get("familias_02.csv")];
+      const people = [...parsed.get("personas_01.csv"), ...parsed.get("personas_02.csv")];
+      requiredColumns(households, "hogares", ["hh_key", "albergue"]);
+      requiredColumns(families, "familias", ["fam_key", "hh_key", "barrio", "necesidades"]);
+      requiredColumns(people, "personas", ["person_key", "fam_key", "hh_key", "sexo", "edad", "embarazada"]);
+
+      state.households = households.map(row => ({ ...row, point: parsePoint(row) }));
+      state.families = families;
+      state.people = people.map(row => ({ ...row, age: numberOrNull(row.edad) }));
+      state.selectedNeed = "";
+      populateFilters();
+      $("dashboard").hidden = false;
+      render();
+      setStatus(
+        `Datos cargados: ${households.length.toLocaleString("es")} hogares, ${families.length.toLocaleString("es")} familias y ${people.length.toLocaleString("es")} personas.`,
+        "success"
+      );
+    }
+
+    function populateSelect(id, values) {
+      const select = $(id);
+      const allLabel = select.options[0].textContent;
+      select.replaceChildren(new Option(allLabel, ""));
+      [...new Set(values.map(normalized))]
+        .sort((a, b) => a.localeCompare(b, "es"))
+        .forEach(value => select.add(new Option(value.replaceAll("_", " "), value)));
+    }
+
+    function populateFilters() {
+      populateSelect("shelterFilter", state.households.map(row => row.albergue));
+      populateSelect("neighborhoodFilter", state.families.map(row => row.barrio));
+      populateSelect("sexFilter", state.people.map(row => row.sexo));
+    }
+
+    function tally(rows, keyOf) {
+      const counts = new Map();
+      for (const row of rows) {
+        const key = normalized(keyOf(row));
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"));
+    }
+
+    function drawBars(id, entries, limit = 14) {
+      const container = $(id);
+      container.replaceChildren();
+      if (!entries.length) {
+        container.append(Object.assign(document.createElement("p"), { className: "empty", textContent: "Sin datos para esta selección." }));
+        return;
+      }
+      const visible = entries.slice(0, limit);
+      const max = Math.max(1, ...visible.map(([, count]) => count));
+      for (const [label, count] of visible) {
+        const row = document.createElement("div");
+        row.className = "bar";
+        const title = document.createElement("span");
+        title.className = "bar-label";
+        title.textContent = label.replaceAll("_", " ");
+        const track = document.createElement("div");
+        track.className = "track";
+        track.setAttribute("role", "img");
+        track.setAttribute("aria-label", `${label}: ${count}`);
+        const fill = document.createElement("div");
+        fill.className = "fill";
+        fill.style.width = `${100 * count / max}%`;
+        track.append(fill);
+        const value = document.createElement("span");
+        value.className = "num";
+        value.textContent = count.toLocaleString("es");
+        row.append(title, track, value);
+        container.append(row);
+      }
+    }
+
+    function familyTokens(family) {
+      return new Set(String(family.necesidades || "").toLowerCase().split(/[\s,;|]+/).filter(Boolean));
+    }
+
+    function ageGroupMatches(person, group) {
+      if (!group) return true;
+      if (group === "unknown") return person.age === null;
+      if (group === "under18") return person.age !== null && person.age < 18;
+      if (group === "18to59") return person.age !== null && person.age >= 18 && person.age < 60;
+      return person.age !== null && person.age >= 60;
+    }
+
+    function renderMap(households) {
+      const points = households.filter(row => row.point);
+      const grouped = new Map();
+      for (const household of points) {
+        const cell = household.point.map(value => value.toFixed(3)).join(",");
+        grouped.set(cell, (grouped.get(cell) || 0) + 1);
+      }
+      const visible = [...grouped].filter(([, count]) => count >= 3);
+      $("mapLabel").textContent = `${points.length.toLocaleString("es")} hogares con ubicación; ${visible.length.toLocaleString("es")} celdas visibles (mínimo 3 hogares).`;
+      const container = $("map");
+      container.replaceChildren();
+      if (!visible.length) {
+        container.append(Object.assign(document.createElement("p"), { className: "empty", textContent: "No hay celdas con suficientes hogares ubicados para mostrarlas." }));
+        return;
+      }
+
+      const coords = visible.map(([cell]) => cell.split(",").map(Number));
+      const minLat = Math.min(...coords.map(point => point[0]));
+      const maxLat = Math.max(...coords.map(point => point[0]));
+      const minLon = Math.min(...coords.map(point => point[1]));
+      const maxLon = Math.max(...coords.map(point => point[1]));
+      const latSpan = Math.max(maxLat - minLat, 0.002);
+      const lonSpan = Math.max(maxLon - minLon, 0.002);
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 900 440");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "Concentraciones agregadas de hogares con ubicación");
+
+      for (let i = 0; i <= 5; i += 1) {
+        const x = 55 + i * 158;
+        const y = 55 + i * 62;
+        for (const [x1, y1, x2, y2] of [[x, 50, x, 360], [55, y, 845, y]]) {
+          const line = document.createElementNS(svg.namespaceURI, "line");
+          for (const [key, value] of Object.entries({ x1, y1, x2, y2, stroke: "#c5d6df", "stroke-dasharray": "3 5" })) line.setAttribute(key, value);
+          svg.append(line);
+        }
+      }
+
+      for (const [cell, count] of visible) {
+        const [lat, lon] = cell.split(",").map(Number);
+        const circle = document.createElementNS(svg.namespaceURI, "circle");
+        const x = 55 + 790 * (lon - minLon) / lonSpan;
+        const y = 360 - 310 * (lat - minLat) / latSpan;
+        circle.setAttribute("cx", String(x));
+        circle.setAttribute("cy", String(y));
+        circle.setAttribute("r", String(Math.min(28, 5 + Math.sqrt(count) * 3)));
+        circle.setAttribute("fill", "#0876a8");
+        circle.setAttribute("fill-opacity", ".68");
+        circle.setAttribute("stroke", "#075277");
+        const title = document.createElementNS(svg.namespaceURI, "title");
+        title.textContent = `${count} hogares`;
+        circle.append(title);
+        svg.append(circle);
+      }
+      container.append(svg);
+    }
+
+    function render() {
+      if (!state.households.length) return;
+      const shelter = $("shelterFilter").value;
+      const neighborhood = $("neighborhoodFilter").value;
+      const sex = $("sexFilter").value;
+      const ageGroup = $("ageFilter").value;
+      const hasDemographicFilter = Boolean(sex || ageGroup);
+
+      const selectedHouseholds = state.households.filter(row => !shelter || normalized(row.albergue) === shelter);
+      const householdById = new Map(selectedHouseholds.map(row => [row.hh_key, row]));
+      const selectedFamilies = state.families.filter(row =>
+        householdById.has(row.hh_key) && (!neighborhood || normalized(row.barrio) === neighborhood)
+      );
+      const familyById = new Map(selectedFamilies.map(row => [row.fam_key, row]));
+      const people = state.people.filter(row =>
+        familyById.has(row.fam_key) &&
+        (!sex || normalized(row.sexo) === sex) &&
+        ageGroupMatches(row, ageGroup)
+      );
+
+      const matchingFamilyIds = new Set(people.map(row => row.fam_key));
+      const matchingHouseholdIds = new Set(people.map(row => row.hh_key));
+      const families = hasDemographicFilter
+        ? selectedFamilies.filter(row => matchingFamilyIds.has(row.fam_key))
+        : selectedFamilies;
+      const households = hasDemographicFilter
+        ? selectedHouseholds.filter(row => matchingHouseholdIds.has(row.hh_key))
+        : selectedHouseholds.filter(row => !neighborhood || selectedFamilies.some(family => family.hh_key === row.hh_key));
+
+      const pregnancyCount = people.filter(row => String(row.embarazada || "").toLowerCase() === "si").length;
+      const locatedCount = households.filter(row => row.point).length;
+      const metrics = [
+        ["Personas", people.length],
+        ["Niñas, niños y adolescentes", people.filter(row => row.age !== null && row.age < 18).length],
+        ["Familias", families.length],
+        ["Hogares", households.length],
+        ["Embarazos declarados", pregnancyCount],
+        ["Hogares con ubicación", locatedCount]
+      ];
+      const cards = $("cards");
+      cards.replaceChildren();
+      for (const [label, value] of metrics) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const number = document.createElement("strong");
+        number.textContent = value.toLocaleString("es");
+        const caption = document.createElement("span");
+        caption.textContent = label;
+        card.append(number, caption);
+        cards.append(card);
+      }
+
+      $("scope").textContent = hasDemographicFilter
+        ? "Con filtros de sexo o edad: familias y hogares cuentan solo los que tienen al menos una persona del grupo seleccionado."
+        : "Sin filtros demográficos: hogares y familias se cuentan desde sus propios registros, aunque no tengan personas asociadas.";
+
+      drawBars("ages", tally(people, row => AGE_GROUPS.find(([, matches]) => matches(row.age))[0]));
+      drawBars("sexes", tally(people, row => row.sexo));
+      drawBars("shelters", tally(people, row => householdById.get(row.hh_key)?.albergue));
+      drawBars("neighborhoods", tally(people, row => familyById.get(row.fam_key)?.barrio));
+      drawBars("pregnancies", tally(people, row => row.embarazada));
+      drawBars("familyHealth", [
+        ["Con enfermedad declarada", families.filter(row => row.hay_enf === "1").length],
+        ["Con discapacidad declarada", families.filter(row => row.hay_discap === "1").length],
+        ["Sin dato de enfermedad", families.filter(row => !row.hay_enf || row.hay_enf === "nr").length],
+        ["Sin dato de discapacidad", families.filter(row => !row.hay_discap || row.hay_discap === "nr").length]
+      ]);
+
+      const needs = $("needs");
+      needs.replaceChildren();
+      for (const category of NEED_CATEGORIES) {
+        const count = families.filter(row => familyTokens(row).has(category)).length;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `need${state.selectedNeed === category ? " active" : ""}`;
+        button.setAttribute("aria-pressed", String(state.selectedNeed === category));
+        button.textContent = `${category.replaceAll("_", " ")} (${count.toLocaleString("es")})`;
+        button.addEventListener("click", () => {
+          state.selectedNeed = state.selectedNeed === category ? "" : category;
+          render();
+        });
+        needs.append(button);
+      }
+      const needFamilies = state.selectedNeed
+        ? families.filter(row => familyTokens(row).has(state.selectedNeed))
+        : families;
+      drawBars("needDetails", tally(needFamilies, row => row.necesidades), 12);
+      const needHouseholdIds = new Set(needFamilies.map(row => row.hh_key));
+      renderMap(households.filter(row => !state.selectedNeed || needHouseholdIds.has(row.hh_key)));
+    }
+
+    for (const id of ["shelterFilter", "neighborhoodFilter", "sexFilter", "ageFilter"]) {
+      $(id).addEventListener("change", () => {
+        state.selectedNeed = "";
+        render();
+      });
+    }
+    $("reset").addEventListener("click", () => {
+      for (const id of ["shelterFilter", "neighborhoodFilter", "sexFilter", "ageFilter"]) $(id).value = "";
+      state.selectedNeed = "";
+      render();
+    });
+
+    $("folderInput").addEventListener("change", async event => {
+      if (!event.target.files.length) return;
+      try {
+        await loadFiles(event.target.files);
+      } catch (error) {
+        setStatus(error.message, "error");
+      }
+    });
+    $("filesInput").addEventListener("change", async event => {
+      if (!event.target.files.length) return;
+      try {
+        await loadFiles(event.target.files);
+      } catch (error) {
+        setStatus(error.message, "error");
+      }
+    });
+  </script>
+</body>
+</html>

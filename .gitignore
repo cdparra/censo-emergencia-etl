@@ -222,9 +222,5 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 settings.json
-zona_publica/familias.csv
-zona_publica/hogares.csv
-zona_publica/personas.csv
-zona_restringida/familias_pii.csv.enc
-zona_restringida/hogares_pii.csv.enc
-zona_restringida/personas_pii.csv.enc
+*.csv
+*.enc

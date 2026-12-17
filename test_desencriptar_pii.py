@@ -13,13 +13,27 @@ class DesencriptarPiiTests(unittest.TestCase):
             entrada = raiz / "cifrados"
             salida = raiz / "descifrados"
             entrada.mkdir()
-            contenido_csv = b"id,nombre\n1,Ana\n"
+            contenido_csv = "id,nombre\n1,Muña\n".encode("utf-8")
             fernet = obtener_fernet("clave de prueba", "sal de prueba")
             (entrada / "personas_pii.csv.enc").write_bytes(fernet.encrypt(contenido_csv))
 
             generados = desencriptar_archivos(entrada, salida, fernet)
 
             self.assertEqual(generados, [salida / "personas_pii.csv"])
+            self.assertEqual(generados[0].read_bytes(), b"\xef\xbb\xbf" + contenido_csv)
+
+    def test_no_duplica_el_bom_utf8(self):
+        with tempfile.TemporaryDirectory() as temporal:
+            raiz = Path(temporal)
+            entrada = raiz / "cifrados"
+            salida = raiz / "descifrados"
+            entrada.mkdir()
+            contenido_csv = b"\xef\xbb\xbfid,nombre\n1,Mu\xc3\xb1a\n"
+            fernet = obtener_fernet("clave", "sal")
+            (entrada / "personas_pii.csv.enc").write_bytes(fernet.encrypt(contenido_csv))
+
+            generados = desencriptar_archivos(entrada, salida, fernet)
+
             self.assertEqual(generados[0].read_bytes(), contenido_csv)
 
     def test_rechaza_clave_incorrecta_sin_crear_csv_de_salida(self):

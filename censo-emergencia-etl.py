@@ -27,7 +27,7 @@ DIR_ZONA2_ANON = CFG.get("dir_zona2_anon", "zona2_dashboard_anon")
 # ==========================================
 def guardar_csv_encriptado(df: pd.DataFrame, ruta_salida: str, fernet: Fernet):
     """Convierte el DataFrame a CSV en memoria y escribe solo el contenido encriptado."""
-    csv_bytes = df.to_csv(index=False).encode("utf-8")
+    csv_bytes = df.to_csv(index=False).encode("utf-8-sig")
     token_encriptado = fernet.encrypt(csv_bytes)
     with open(ruta_salida, "wb") as f:
         f.write(token_encriptado)
@@ -290,9 +290,15 @@ guardar_csv_encriptado(pd.DataFrame(fam_pii), f"{DIR_ZONA1_PII}/familias_pii.csv
 guardar_csv_encriptado(pd.DataFrame(per_pii), f"{DIR_ZONA1_PII}/personas_pii.csv.enc", fernet)
 
 # Zona 2: CSV planos anonimizados para el Dashboard
-pd.DataFrame(hh_anon).to_csv(f"{DIR_ZONA2_ANON}/hogares.csv", index=False)
-pd.DataFrame(fam_anon).to_csv(f"{DIR_ZONA2_ANON}/familias.csv", index=False)
-pd.DataFrame(per_anon).to_csv(f"{DIR_ZONA2_ANON}/personas.csv", index=False)
+pd.DataFrame(hh_anon).to_csv(
+    f"{DIR_ZONA2_ANON}/hogares.csv", index=False, encoding="utf-8-sig"
+)
+pd.DataFrame(fam_anon).to_csv(
+    f"{DIR_ZONA2_ANON}/familias.csv", index=False, encoding="utf-8-sig"
+)
+pd.DataFrame(per_anon).to_csv(
+    f"{DIR_ZONA2_ANON}/personas.csv", index=False, encoding="utf-8-sig"
+)
 
 print(f"ETL finalizado: {len(hh_anon)} hogares, {len(fam_anon)} familias, {len(per_anon)} personas.")
 print(f"PII encriptados en: {DIR_ZONA1_PII}/")

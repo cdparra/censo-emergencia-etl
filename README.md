@@ -28,3 +28,7 @@ Si el destino ya existe, el script se detiene; use `--overwrite` solo si desea r
 Los CSV desencriptados contienen datos personales en texto claro y deben mantenerse en una ubicación
 con acceso restringido. Los CSV anonimizados de zona 2 ya se guardan sin cifrar y no requieren
 desencriptado.
+
+Los CSV se escriben como UTF-8 con BOM (`utf-8-sig`) para que Excel en Windows interprete
+correctamente caracteres como `ñ` y tildes. Si Excel muestra `####` en una fecha, amplíe el ancho
+de esa columna; no es un problema de codificación.

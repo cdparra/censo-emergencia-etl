@@ -1,4 +1,5 @@
 import argparse
+import codecs
 import sys
 from pathlib import Path
 
@@ -52,6 +53,8 @@ def desencriptar_archivos(
                 f"No se pudo desencriptar {entrada.name}; verifique la clave y la sal "
                 "configuradas."
             ) from exc
+        if not contenido.startswith(codecs.BOM_UTF8):
+            contenido = codecs.BOM_UTF8 + contenido
 
         modo = "wb" if sobrescribir else "xb"
         with salida.open(modo) as archivo_salida:

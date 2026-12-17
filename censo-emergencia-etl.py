@@ -21,6 +21,9 @@ if MODO_EDAD_PERSONAS not in {"exacta", "rangos"}:
     raise ValueError("'modo_edad_personas' debe ser 'exacta' o 'rangos'.")
 DIR_ZONA1_PII = CFG.get("dir_zona1_pii", "zona1_pii_restringida")
 DIR_ZONA2_ANON = CFG.get("dir_zona2_anon", "zona2_dashboard_anon")
+HOUSEHOLDS_FILE = CFG.get("households_file", "hogares.csv")
+FAMILIES_FILE = CFG.get("families_file", "familias.csv")
+PEOPLE_FILE = CFG.get("people_file", "personas.csv")
 
 # ==========================================
 # 2. FUNCIONES DE ENCRIPTACIÓN Y ANONIMIZACIÓN
@@ -195,6 +198,7 @@ for sub in submissions:
             "hay_sint": get_val(fam, "hay_sint"),
             # Protección y necesidades
             "necesidades": get_val(fam, "necesidades"),
+            "necesidades_otro": get_val(fam, "necesidades_otro"),
             "acceso": get_val(fam, "acceso"),
             "mascotas": get_val(fam, "mascotas"),
             "separados": get_val(fam, "separados"),
@@ -285,19 +289,19 @@ os.makedirs(DIR_ZONA2_ANON, exist_ok=True)
 fernet = obtener_fernet(ENCRYPTION_KEY, SECRET_SALT)
 
 # Zona 1: Encriptada (.csv.enc)
-guardar_csv_encriptado(pd.DataFrame(hh_pii), f"{DIR_ZONA1_PII}/hogares_pii.csv.enc", fernet)
-guardar_csv_encriptado(pd.DataFrame(fam_pii), f"{DIR_ZONA1_PII}/familias_pii.csv.enc", fernet)
-guardar_csv_encriptado(pd.DataFrame(per_pii), f"{DIR_ZONA1_PII}/personas_pii.csv.enc", fernet)
+guardar_csv_encriptado(pd.DataFrame(hh_pii), f"{DIR_ZONA1_PII}/{HOUSEHOLDS_FILE}_pii.csv.enc", fernet)
+guardar_csv_encriptado(pd.DataFrame(fam_pii), f"{DIR_ZONA1_PII}/{FAMILIES_FILE}_pii.csv.enc", fernet)
+guardar_csv_encriptado(pd.DataFrame(per_pii), f"{DIR_ZONA1_PII}/{PEOPLE_FILE}_pii.csv.enc", fernet)
 
 # Zona 2: CSV planos anonimizados para el Dashboard
 pd.DataFrame(hh_anon).to_csv(
-    f"{DIR_ZONA2_ANON}/hogares.csv", index=False, encoding="utf-8-sig"
+    f"{DIR_ZONA2_ANON}/{HOUSEHOLDS_FILE}", index=False, encoding="utf-8-sig"
 )
 pd.DataFrame(fam_anon).to_csv(
-    f"{DIR_ZONA2_ANON}/familias.csv", index=False, encoding="utf-8-sig"
+    f"{DIR_ZONA2_ANON}/{FAMILIES_FILE}", index=False, encoding="utf-8-sig"
 )
 pd.DataFrame(per_anon).to_csv(
-    f"{DIR_ZONA2_ANON}/personas.csv", index=False, encoding="utf-8-sig"
+    f"{DIR_ZONA2_ANON}/{PEOPLE_FILE}", index=False, encoding="utf-8-sig"
 )
 
 print(f"ETL finalizado: {len(hh_anon)} hogares, {len(fam_anon)} familias, {len(per_anon)} personas.")

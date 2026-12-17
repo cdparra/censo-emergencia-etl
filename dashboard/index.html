@@ -592,7 +592,7 @@
 
     function applyDataset(households, families, people, format) {
       requiredColumns(households, "hogares", ["hh_key", "albergue", "bg_location"]);
-      requiredColumns(families, "familias", ["fam_key", "hh_key", "barrio", "necesidades"]);
+      requiredColumns(families, "familias", ["fam_key", "hh_key", "barrio", "necesidades", "necesidades_otro", "hay_med", "medic_tipo"]);
       requiredColumns(people, "personas", ["person_key", "fam_key", "hh_key", "sexo", "edad", "embarazada"]);
 
       state.households = households.map(row => ({ ...row, point: parsePoint(row) }));

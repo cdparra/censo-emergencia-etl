@@ -58,6 +58,62 @@ class CombinarBasesPublicasTests(unittest.TestCase):
             finally:
                 conexion.close()
 
+    def test_prefiere_csv_consolidados_a_partes_anteriores(self):
+        with tempfile.TemporaryDirectory() as temporal:
+            directorio = Path(temporal) / "publica"
+            directorio.mkdir()
+            self.crear_fuentes(directorio)
+            self.escribir_csv(
+                directorio,
+                "hogares.csv",
+                ["hh_key", "albergue"],
+                [["h-seguro", "Centro"]],
+            )
+            self.escribir_csv(
+                directorio,
+                "familias.csv",
+                ["fam_key", "hh_key"],
+                [["f-segura", "h-seguro"]],
+            )
+            self.escribir_csv(
+                directorio,
+                "personas.csv",
+                ["person_key", "fam_key", "nombre"],
+                [["p-segura", "f-segura", "Ana"]],
+            )
+            salida = Path(temporal) / "analisis.sqlite3"
+
+            cantidades = combinar_bases_publicas(directorio, salida)
+
+            self.assertEqual(cantidades, {"hogares": 1, "familias": 1, "personas": 1})
+            conexion = sqlite3.connect(salida)
+            try:
+                self.assertEqual(
+                    conexion.execute("SELECT hh_key FROM hogares").fetchone(),
+                    ("h-seguro",),
+                )
+                self.assertEqual(
+                    conexion.execute("SELECT person_key FROM personas").fetchone(),
+                    ("p-segura",),
+                )
+            finally:
+                conexion.close()
+
+    def test_no_mezcla_csv_consolidados_con_archivos_por_partes(self):
+        with tempfile.TemporaryDirectory() as temporal:
+            directorio = Path(temporal) / "publica"
+            directorio.mkdir()
+            self.crear_fuentes(directorio)
+            self.escribir_csv(
+                directorio,
+                "hogares.csv",
+                ["hh_key", "albergue"],
+                [["h-seguro", "Centro"]],
+            )
+
+            with self.assertRaisesRegex(ValueError, "No se mezclan"):
+                combinar_bases_publicas(directorio, Path(temporal) / "analisis.sqlite3")
+
     def test_no_crea_base_si_los_encabezados_no_coinciden(self):
         with tempfile.TemporaryDirectory() as temporal:
             directorio = Path(temporal) / "publica"

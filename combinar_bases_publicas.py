@@ -177,14 +177,30 @@ def combinar_bases_publicas(
     if formato not in {"sqlite", "excel"}:
         raise ValueError("El formato debe ser 'sqlite' o 'excel'.")
 
-    archivos_por_tabla = {
-        tabla: sorted(directorio_entrada.glob(f"{tabla}_*.csv"))
+    archivos_consolidados = {
+        tabla: directorio_entrada / f"{tabla}.csv"
         for tabla in TABLAS
+        if (directorio_entrada / f"{tabla}.csv").is_file()
     }
+    if archivos_consolidados and len(archivos_consolidados) != len(TABLAS):
+        faltantes = sorted(set(TABLAS) - set(archivos_consolidados))
+        raise ValueError(
+            "Se encontraron CSV consolidados, pero falta completar el conjunto: "
+            f"{', '.join(f'{tabla}.csv' for tabla in faltantes)}. "
+            "No se mezclan CSV consolidados con archivos por partes."
+        )
+    archivos_por_tabla = (
+        {tabla: [archivos_consolidados[tabla]] for tabla in TABLAS}
+        if archivos_consolidados
+        else {
+            tabla: sorted(directorio_entrada.glob(f"{tabla}_*.csv"))
+            for tabla in TABLAS
+        }
+    )
     for tabla, archivos in archivos_por_tabla.items():
         if not archivos:
             raise FileNotFoundError(
-                f"No se encontraron archivos {tabla}_*.csv en {directorio_entrada}."
+                f"No se encontraron {tabla}.csv ni archivos {tabla}_*.csv en {directorio_entrada}."
             )
 
     archivos_fuente = {
@@ -245,7 +261,7 @@ def combinar_bases_publicas(
 def construir_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Combina los CSV públicos _01/_02 en una base SQLite o un libro Excel "
+            "Combina los CSV públicos consolidados o por partes en una base SQLite o un libro Excel "
             "con hojas separadas para hogares, familias y personas."
         ),
         epilog=(
@@ -261,7 +277,10 @@ def construir_parser() -> argparse.ArgumentParser:
         "--input-dir",
         type=Path,
         default=Path("zona_publica"),
-        help="Directorio con hogares_*.csv, familias_*.csv y personas_*.csv.",
+        help=(
+            "Directorio con hogares.csv/familias.csv/personas.csv o sus archivos por partes "
+            "(tabla_*.csv)."
+        ),
     )
     parser.add_argument(
         "--output",

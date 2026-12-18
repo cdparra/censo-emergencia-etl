@@ -1,10 +1,25 @@
+import argparse
 import os
 import hmac
 import hashlib
 import requests
 import pandas as pd
 from cryptography.fernet import Fernet
+from claves_publicas import LlavesPublicas
 from proteccion_datos import cargar_configuracion, obtener_fernet
+
+parser = argparse.ArgumentParser(description="Descarga y anonimiza los datos del censo.")
+parser.add_argument(
+    "--desvincular-publicos",
+    action="store_true",
+    help=(
+        "Genera claves aleatorias para relacionar las tablas públicas entre sí, "
+        "sin reutilizar las claves de los archivos PII cifrados. Escribe hogares.csv, "
+        "familias.csv y personas.csv en la subcarpeta desvinculados."
+    ),
+)
+ARGS = parser.parse_args()
+LLAVES_PUBLICAS = LlavesPublicas(desvincular=ARGS.desvincular_publicos)
 
 # ==========================================
 # 1. CARGAR CONFIGURACIÓN DESDE settings.json
@@ -24,6 +39,14 @@ DIR_ZONA2_ANON = CFG.get("dir_zona2_anon", "zona2_dashboard_anon")
 HOUSEHOLDS_FILENAME = CFG.get("households_filename", "hogares")
 FAMILIES_FILENAME = CFG.get("families_filename", "familias")
 PEOPLE_FILENAME = CFG.get("people_filename", "personas")
+DIR_ZONA2_SALIDA = (
+    os.path.join(DIR_ZONA2_ANON, "desvinculados")
+    if ARGS.desvincular_publicos
+    else DIR_ZONA2_ANON
+)
+HOUSEHOLDS_PUBLIC_FILENAME = HOUSEHOLDS_FILENAME
+FAMILIES_PUBLIC_FILENAME = FAMILIES_FILENAME
+PEOPLE_PUBLIC_FILENAME = PEOPLE_FILENAME
 
 # ==========================================
 # 2. FUNCIONES DE ENCRIPTACIÓN Y ANONIMIZACIÓN
@@ -102,6 +125,7 @@ hh_anon, fam_anon, per_anon = [], [], []
 for sub in submissions:
     raw_hh_id = sub.get("_uuid") or sub.get("_id")
     hh_key = crear_llave(f"HH_{raw_hh_id}")
+    hh_key_publica = LLAVES_PUBLICAS.hogar(hh_key)
 
     albergue = get_val(sub, "albergue")
     # Armonización V1 -> V2: limpiar Zonas_RI14 y Sub_Zona_RI14 si no es RI14
@@ -121,7 +145,7 @@ for sub in submissions:
     familias = get_val(sub, "familias", []) or []
 
     hh_anon.append({
-        "hh_key": hh_key,
+        "hh_key": hh_key_publica,
         "fecha_envio": str(sub.get("_submission_time", ""))[:10],
         "fecha_ingreso": get_val(sub, "fecha"),
         "consent": get_val(sub, "consent"),
@@ -140,6 +164,7 @@ for sub in submissions:
     # --- NIVEL 2: FAMILIAS ---
     for i, fam in enumerate(familias):
         fam_key = crear_llave(f"FAM_{raw_hh_id}_{i}")
+        fam_key_publica = LLAVES_PUBLICAS.familia(fam_key)
 
         fam_pii.append({
             "fam_key": fam_key,
@@ -159,8 +184,8 @@ for sub in submissions:
         integrantes = get_val(fam, "integrantes", []) or []
 
         fam_anon.append({
-            "fam_key": fam_key,
-            "hh_key": hh_key,
+            "fam_key": fam_key_publica,
+            "hh_key": hh_key_publica,
             "fam_num": get_val(fam, "fam_num") or (i + 1),
             "tipo_registro": get_val(fam, "tipo_registro"),
             "reg_completo": get_val(fam, "reg_completo"),
@@ -234,6 +259,7 @@ for sub in submissions:
         # --- NIVEL 3: INTEGRANTES (PERSONAS) ---
         for j, per in enumerate(integrantes):
             person_key = crear_llave(f"PER_{raw_hh_id}_{i}_{j}")
+            person_key_publica = LLAVES_PUBLICAS.persona(person_key)
 
             per_pii.append({
                 "person_key": person_key,
@@ -251,9 +277,9 @@ for sub in submissions:
             edad_calc = get_val(per, "edad")
 
             per_anon.append({
-                "person_key": person_key,
-                "fam_key": fam_key,
-                "hh_key": hh_key,
+                "person_key": person_key_publica,
+                "fam_key": fam_key_publica,
+                "hh_key": hh_key_publica,
                 "p_num": get_val(per, "p_num") or (j + 1),
                 "relacion_jefe": get_val(per, "relacion_jefe"),
                 "sexo": get_val(per, "sexo"),
@@ -287,7 +313,7 @@ for sub in submissions:
 # 5. CARGA EN ZONAS AISLADAS
 # ==========================================
 os.makedirs(DIR_ZONA1_PII, exist_ok=True)
-os.makedirs(DIR_ZONA2_ANON, exist_ok=True)
+os.makedirs(DIR_ZONA2_SALIDA, exist_ok=True)
 
 fernet = obtener_fernet(ENCRYPTION_KEY, SECRET_SALT)
 
@@ -298,15 +324,15 @@ guardar_csv_encriptado(pd.DataFrame(per_pii), f"{DIR_ZONA1_PII}/{PEOPLE_FILENAME
 
 # Zona 2: CSV planos anonimizados para el Dashboard
 pd.DataFrame(hh_anon).to_csv(
-    f"{DIR_ZONA2_ANON}/{HOUSEHOLDS_FILENAME}.csv", index=False, encoding="utf-8-sig"
+    f"{DIR_ZONA2_SALIDA}/{HOUSEHOLDS_PUBLIC_FILENAME}.csv", index=False, encoding="utf-8-sig"
 )
 pd.DataFrame(fam_anon).to_csv(
-    f"{DIR_ZONA2_ANON}/{FAMILIES_FILENAME}.csv", index=False, encoding="utf-8-sig"
+    f"{DIR_ZONA2_SALIDA}/{FAMILIES_PUBLIC_FILENAME}.csv", index=False, encoding="utf-8-sig"
 )
 pd.DataFrame(per_anon).to_csv(
-    f"{DIR_ZONA2_ANON}/{PEOPLE_FILENAME}.csv", index=False, encoding="utf-8-sig"
+    f"{DIR_ZONA2_SALIDA}/{PEOPLE_PUBLIC_FILENAME}.csv", index=False, encoding="utf-8-sig"
 )
 
 print(f"ETL finalizado: {len(hh_anon)} hogares, {len(fam_anon)} familias, {len(per_anon)} personas.")
 print(f"PII encriptados en: {DIR_ZONA1_PII}/")
-print(f"Datos anonimizados en: {DIR_ZONA2_ANON}/")
+print(f"Datos anonimizados en: {DIR_ZONA2_SALIDA}/")

@@ -228,3 +228,5 @@ settings.json
 *.xlsx
 zona_publica/dashboard_censo_actualizado.html
 zona_publica/dashboard_censo.html
+*.zip
+supervision/

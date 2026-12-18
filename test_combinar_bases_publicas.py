@@ -114,6 +114,26 @@ class CombinarBasesPublicasTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "No se mezclan"):
                 combinar_bases_publicas(directorio, Path(temporal) / "analisis.sqlite3")
 
+    def test_no_combina_partes_con_sufijos_distintos_entre_tablas(self):
+        with tempfile.TemporaryDirectory() as temporal:
+            directorio = Path(temporal) / "publica"
+            directorio.mkdir()
+            fuentes = {
+                "hogares_01.csv": (["hh_key"], [["h1"]]),
+                "hogares_02.csv": (["hh_key"], [["h2"]]),
+                "familias_01.csv": (["fam_key"], [["f1"]]),
+                "familias_02.csv": (["fam_key"], [["f2"]]),
+                "personas_01.csv": (["person_key"], [["p1"]]),
+            }
+            for nombre, (columnas, filas) in fuentes.items():
+                self.escribir_csv(directorio, nombre, columnas, filas)
+
+            with self.assertRaisesRegex(ValueError, "mismos sufijos"):
+                combinar_bases_publicas(
+                    directorio,
+                    Path(temporal) / "analisis.sqlite3",
+                )
+
     def test_no_crea_base_si_los_encabezados_no_coinciden(self):
         with tempfile.TemporaryDirectory() as temporal:
             directorio = Path(temporal) / "publica"
@@ -171,6 +191,8 @@ class CombinarBasesPublicasTests(unittest.TestCase):
                 ["person_key", "fam_key", "nombre"],
                 [["p3", "f3", "=1+1"]],
             )
+            self.escribir_csv(directorio, "hogares_03.csv", ["hh_key", "albergue"], [])
+            self.escribir_csv(directorio, "familias_03.csv", ["fam_key", "hh_key"], [])
             salida = Path(temporal) / "analisis_publica.xlsx"
 
             cantidades = combinar_bases_publicas(

@@ -2,13 +2,40 @@
 
 ## Configuración
 
-En `settings.json`, `modo_edad_personas` define el detalle de edad exportado en `personas.csv`:
+En `settings.json`, `asset_uuid` es una lista ordenada con los UUID de los formularios Kobo. El
+ETL descarga cada UUID y usa su posición para numerar los archivos (`_01`, `_02`, etc.). Los
+campos `households_filename`, `families_filename` y `people_filename` son nombres base, sin
+sufijo numérico ni extensión. `modo_edad_personas` define el detalle de edad exportado:
 
 - `"rangos"` (predeterminado): genera `rango_edad` con tramos humanitarios.
 - `"exacta"`: genera `edad` con el valor exacto recibido de Kobo.
 
-Los dos modos son excluyentes. El UID del formulario puede configurarse como `asset_uuid` o `asset_uid`.
-Los campos `enc_nombre` y `enc_celular` se incluyen en `personas_pii.csv.enc`, junto a los datos personales.
+Los dos modos son excluyentes. `asset_uid` todavía se acepta como alternativa antigua de un solo
+UUID. Los campos personales se guardan en la zona PII cifrada.
+
+## Configuración de campos del formulario
+
+`datos_a_descargar.json` contiene las definiciones de `hh_pii`, `hh_anon`, `fam_pii`, `fam_anon`,
+`per_pii` y `per_anon`. Cada propiedad de esas tablas es una columna de salida y su valor indica
+el nombre del campo de Kobo. El objeto `schema` define la estructura compartida; `asset_overrides`,
+cuando se usa, sigue el orden de `asset_uuid` para cambiar nombres de grupos o campos que difieren
+entre versiones. Los overrides se combinan con el esquema base.
+Si el campo del segundo formulario difiere, conserve la columna de salida y cambie su fuente;
+use `{}` en una posición sin cambios. Los overrides vacíos al final de la lista son opcionales.
+
+Por ejemplo, para mapear una columna pública `albergue` a un campo distinto en el segundo
+formulario, agregue `"tables": {"hh_anon": {"albergue": "nombre_del_campo_v2"}}` al segundo
+elemento de `asset_overrides`. Las referencias `$hh_key`, `$fam_key` y `$person_key` (y sus
+variantes públicas) reservan los identificadores relacionales generados por el ETL. Los objetos
+de campo permiten configurar campos alternativos, el registro de origen (`household`, `family` o
+`person`), valores de respaldo, condiciones y la fecha de envío; vea las definiciones iniciales
+como referencia.
+
+El ETL acepta `--settings` y `--data-config` para seleccionar archivos de configuración alternativos.
+En modo normal, los CSV públicos y PII cifrados se escriben por formulario con sufijos correlativos;
+por ejemplo, `hogares_01.csv`, `hogares_02.csv` y sus equivalentes de familias y personas. En modo
+desvinculado, se combinan todos los formularios en el conjunto independiente de tres CSV descrito
+a continuación.
 
 ## Generar claves públicas desvinculadas
 
@@ -80,7 +107,7 @@ entidad; sus valores se conservan como texto. Instale las dependencias con
 
 Abre `dashboard/dashboard.html` directamente en Chrome o Edge, sin servidor. Carga la carpeta
 `zona_publica` o el Excel consolidado con las hojas `hogares`, `familias` y `personas`.
-OpenStreetMap requiere conexión; los datos del censo se procesan localmente.
+El mapa base requiere conexión; los datos del censo se procesan localmente.
 
 El ETL incluye `trab_otro` y las respuestas de detalle de medios de vida y apoyos en las tablas
 públicas para alimentar los gráficos. `pueblo_indigena` y `org_base_cual` permanecen en la zona

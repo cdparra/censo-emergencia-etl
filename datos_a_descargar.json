@@ -1,0 +1,195 @@
+{
+  "schema": {
+    "families_field": "familias",
+    "people_field": "integrantes",
+    "age_field": "edad",
+    "age_column_after": "rango_form",
+    "tables": {
+      "hh_pii": {
+        "hh_key": "$hh_key",
+        "kobo_uuid": {
+          "field": "_uuid",
+          "fallback_field": "_id"
+        },
+        "enc_nombre": "enc_nombre",
+        "enc_celular": "enc_celular",
+        "observaciones": "observaciones"
+      },
+      "hh_anon": {
+        "hh_key": "$hh_key_public",
+        "fecha_envio": {
+          "field": "_submission_time",
+          "transform": "date"
+        },
+        "fecha_ingreso": "fecha",
+        "consent": "consent",
+        "enc_institucion": "enc_institucion",
+        "albergue": "albergue",
+        "albergue_otro": "albergue_otro",
+        "Zonas_RI14": {
+          "field": "Zonas_RI14",
+          "when": {
+            "field": "albergue",
+            "equals": "ri_2_de_mayo_ri14"
+          }
+        },
+        "Sub_Zona_RI14": {
+          "field": "Sub_Zona_RI14",
+          "when": {
+            "field": "albergue",
+            "equals": "ri_2_de_mayo_ri14"
+          }
+        },
+        "se_mudo": "se_mudo",
+        "n_fam_total": {
+          "field": "n_fam_total",
+          "fallback_context": "family_count"
+        },
+        "cont_a": "cont_a",
+        "start_geopoint": "start-geopoint",
+        "bg_location": "bg_location"
+      },
+      "fam_pii": {
+        "fam_key": "$fam_key",
+        "hh_key": "$hh_key",
+        "cod_familia": "cod_familia",
+        "mud_ci": "mud_ci",
+        "nro_vivienda": "nro_vivienda",
+        "telefono": "telefono",
+        "contacto_nombre": "contacto_nombre",
+        "contacto_tel": "contacto_tel",
+        "separados_donde": "separados_donde",
+        "nna_separados_donde_con_quien": "nna_separados_donde_con_quien",
+        "apoyos_discap": "apoyos_discap",
+        "org_base_cual": "org_base_cual"
+      },
+      "fam_anon": {
+        "fam_key": "$fam_key_public",
+        "hh_key": "$hh_key_public",
+        "fam_num": {
+          "field": "fam_num",
+          "fallback_context": "family_index"
+        },
+        "tipo_registro": "tipo_registro",
+        "reg_completo": "reg_completo",
+        "censado_prev": "censado_prev",
+        "barrio": "barrio",
+        "barrio_otro": "barrio_otro",
+        "Zona": "Zona",
+        "estado_viv": "estado_viv",
+        "cuando_salio": "cuando_salio",
+        "cuando_salio_dias": "cuando_salio_dias",
+        "negocio": "negocio",
+        "negocio_traslado": "negocio_traslado",
+        "n_integrantes": {
+          "field": "n_integrantes",
+          "fallback_context": "person_count"
+        },
+        "anios_aqui": "anios_aqui",
+        "procedencia": "procedencia",
+        "depto_origen": "depto_origen",
+        "pais_origen": "pais_origen",
+        "discapacidad": "discapacidad",
+        "tipo_discap": "tipo_discap",
+        "tea": "tea",
+        "cert_discap": "cert_discap",
+        "trat_discap": "trat_discap",
+        "enf_fam": "enf_fam",
+        "condicion": "condicion",
+        "medicacion": "medicacion",
+        "medic_tipo": "medic_tipo",
+        "sint_fam": "sint_fam",
+        "sint_fam_detalle": "sint_fam_detalle",
+        "hay_discap": "hay_discap",
+        "hay_enf": "hay_enf",
+        "hay_med": "hay_med",
+        "hay_sint": "hay_sint",
+        "necesidades": "necesidades",
+        "necesidades_otro": "necesidades_otro",
+        "acceso": "acceso",
+        "mascotas": "mascotas",
+        "separados": "separados",
+        "n_separados": "n_separados",
+        "nna_separados": "nna_separados",
+        "seguro": "seguro",
+        "riesgo": "riesgo",
+        "org_base": "org_base",
+        "perdio_ingreso": "perdio_ingreso",
+        "apoyo_estado": "apoyo_estado",
+        "apoyo_estado_otro": "apoyo_estado_otro",
+        "apoyo_evac": "apoyo_evac",
+        "apoyo_evac_tipo": "apoyo_evac_tipo",
+        "apoyo_evac_otro": "apoyo_evac_otro",
+        "apoyo_evac_quien": "apoyo_evac_quien",
+        "apoyo_evac_quien_otra": "apoyo_evac_quien_otra",
+        "destino": "destino",
+        "t_total": "t_total",
+        "t_18": "t_18",
+        "t_60": "t_60",
+        "t_5": "t_5",
+        "t_emb": "t_emb",
+        "t_rn": "t_rn",
+        "t_sinci": "t_sinci",
+        "t_noesc": "t_noesc",
+        "t_jefemenor": "t_jefemenor",
+        "n_alertas": "n_alertas",
+        "fin_anticipado": "fin_anticipado"
+      },
+      "per_pii": {
+        "person_key": "$person_key",
+        "fam_key": "$fam_key",
+        "hh_key": "$hh_key",
+        "enc_nombre": {
+          "field": "enc_nombre",
+          "record": "household"
+        },
+        "enc_celular": {
+          "field": "enc_celular",
+          "record": "household"
+        },
+        "nombres": "nombres",
+        "nro_ci": "nro_ci",
+        "anio_nac": "anio_nac",
+        "pueblo_indigena": "pueblo_indigena",
+        "actividades_nna_otra": "actividades_nna_otra"
+      },
+      "per_anon": {
+        "person_key": "$person_key_public",
+        "fam_key": "$fam_key_public",
+        "hh_key": "$hh_key_public",
+        "p_num": {
+          "field": "p_num",
+          "fallback_context": "person_index"
+        },
+        "relacion_jefe": "relacion_jefe",
+        "sexo": "sexo",
+        "tiene_ci": "tiene_ci",
+        "tramo_bebe": "tramo_bebe",
+        "rango_form": "rango",
+        "indigena": "indigena",
+        "nacionalidad": "nacionalidad",
+        "embarazada": "embarazada",
+        "escolar": "escolar",
+        "trab_principal": "trab_principal",
+        "trab_otro": "trab_otro",
+        "trab_rem": "trab_rem",
+        "ingreso": "ingreso",
+        "actividades_nna": "actividades_nna",
+        "f18": "f18",
+        "f60": "f60",
+        "f5": "f5",
+        "frn": "frn",
+        "femb": "femb",
+        "fsinci": "fsinci",
+        "fsinedad": "fsinedad",
+        "ftrab": "ftrab",
+        "fnoescolar": "fnoescolar",
+        "fjefemenor": "fjefemenor"
+      }
+    }
+  },
+  "asset_overrides": [
+    {},
+    {}
+  ]
+}

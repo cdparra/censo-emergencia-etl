@@ -1,6 +1,7 @@
 import argparse
 import csv
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -13,6 +14,25 @@ TAMANO_LOTE = 1000
 
 def citar_identificador(identificador: str) -> str:
     return '"' + identificador.replace('"', '""') + '"'
+
+
+def archivos_por_partes(directorio: Path, tabla: str) -> list[Path]:
+    archivos = list(directorio.glob(f"{tabla}_*.csv"))
+    por_indice = {}
+    for archivo in archivos:
+        coincidencia = re.fullmatch(rf"{re.escape(tabla)}_(\d+)\.csv", archivo.name)
+        if not coincidencia:
+            raise ValueError(
+                f"Nombre de archivo por partes no válido: {archivo.name}. "
+                f"Se esperaba {tabla}_NN.csv."
+            )
+        indice = int(coincidencia.group(1))
+        if indice in por_indice:
+            raise ValueError(
+                f"Hay más de un archivo para el índice {indice:02d} de {tabla}."
+            )
+        por_indice[indice] = archivo
+    return [por_indice[indice] for indice in sorted(por_indice)]
 
 
 def leer_encabezado(ruta: Path) -> list[str]:
@@ -193,7 +213,7 @@ def combinar_bases_publicas(
         {tabla: [archivos_consolidados[tabla]] for tabla in TABLAS}
         if archivos_consolidados
         else {
-            tabla: sorted(directorio_entrada.glob(f"{tabla}_*.csv"))
+            tabla: archivos_por_partes(directorio_entrada, tabla)
             for tabla in TABLAS
         }
     )
@@ -201,6 +221,17 @@ def combinar_bases_publicas(
         if not archivos:
             raise FileNotFoundError(
                 f"No se encontraron {tabla}.csv ni archivos {tabla}_*.csv en {directorio_entrada}."
+            )
+    if not archivos_consolidados:
+        indices_por_tabla = {
+            tabla: [ruta.stem.rsplit("_", 1)[1] for ruta in archivos]
+            for tabla, archivos in archivos_por_tabla.items()
+        }
+        referencia = indices_por_tabla[TABLAS[0]]
+        if any(indices != referencia for indices in indices_por_tabla.values()):
+            raise ValueError(
+                "Los CSV por partes deben incluir los mismos sufijos para hogares, "
+                "familias y personas."
             )
 
     archivos_fuente = {

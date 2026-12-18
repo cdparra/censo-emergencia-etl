@@ -1,15 +1,20 @@
+import argparse
 import ipaddress
 import json
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import requests
+
 from proteccion_datos import cargar_configuracion
+from supervision_data import cargar_registros_supervision, filtrar_registros, lista_albergues
 
 
 ROOT = Path(__file__).resolve().parent
@@ -17,8 +22,15 @@ HOST = "127.0.0.1"
 PORT = 8765
 ORIGIN = f"http://{HOST}:{PORT}"
 OUTPUT_NAME = "censo_datos_publicos_unificados.xlsx"
+SUPERVISION_CACHE_TTL = 300
 
 STATE_LOCK = threading.Lock()
+SUPERVISION_CACHE_LOCK = threading.Lock()
+SUPERVISION_CACHE = {
+    "records": [],
+    "loaded_at": None,
+    "expires_at": 0.0,
+}
 STATE = {
     "running": False,
     "stage": "idle",
@@ -57,6 +69,33 @@ def public_status():
 
 def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def supervision_response(query: str, shelter: str, refresh: bool = False) -> dict:
+    with SUPERVISION_CACHE_LOCK:
+        if refresh or time.monotonic() >= SUPERVISION_CACHE["expires_at"]:
+            configuration = load_config()
+            records = cargar_registros_supervision(
+                configuration,
+                ROOT / "datos_a_descargar.json",
+            )
+            SUPERVISION_CACHE.update(
+                records=records,
+                loaded_at=timestamp(),
+                expires_at=time.monotonic() + SUPERVISION_CACHE_TTL,
+            )
+        records = SUPERVISION_CACHE["records"]
+        loaded_at = SUPERVISION_CACHE["loaded_at"]
+
+    requires_filter = not query.strip() and not shelter.strip()
+    results = [] if requires_filter else filtrar_registros(records, query, shelter)
+    return {
+        "shelters": lista_albergues(records),
+        "results": results,
+        "total": len(results),
+        "loadedAt": loaded_at,
+        "requiresFilter": requires_filter,
+    }
 
 
 def run_step(stage: str, script: str, arguments: list[str], secrets: list[str]):
@@ -188,15 +227,63 @@ class WorkflowHandler(BaseHTTPRequestHandler):
         elif route == "/dashboard.html":
             path = ROOT / "dashboard" / "dashboard.html"
             self.send_bytes(200, "text/html; charset=utf-8", path.read_bytes())
+        elif route == "/supervision.html":
+            path = ROOT / "dashboard" / "supervision.html"
+            self.send_bytes(200, "text/html; charset=utf-8", path.read_bytes())
         elif route == "/api/status":
             self.send_json(200, public_status())
         else:
             self.send_json(404, {"error": "Recurso no encontrado."})
 
+    def handle_supervision_search(self):
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            self.send_json(415, {"error": "Se requiere una solicitud JSON."})
+            return
+        if self.headers.get("X-Local-Workflow") != "1":
+            self.send_json(403, {"error": "Solicitud local no válida."})
+            return
+        try:
+            content_length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            content_length = 0
+        if content_length <= 0 or content_length > 4096:
+            self.send_json(400, {"error": "Tamaño de solicitud no válido."})
+            return
+        try:
+            payload = json.loads(self.rfile.read(content_length))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self.send_json(400, {"error": "JSON no válido."})
+            return
+        if not isinstance(payload, dict) or set(payload) != {"query", "shelter", "refresh"}:
+            self.send_json(400, {"error": "Solicitud no válida."})
+            return
+        query = payload["query"]
+        shelter = payload["shelter"]
+        refresh = payload["refresh"]
+        if (
+            not isinstance(query, str)
+            or len(query) > 100
+            or not isinstance(shelter, str)
+            or len(shelter) > 200
+            or not isinstance(refresh, bool)
+        ):
+            self.send_json(400, {"error": "Los filtros no son válidos."})
+            return
+        try:
+            response = supervision_response(query, shelter, refresh)
+        except (OSError, KeyError, TypeError, ValueError, requests.RequestException) as error:
+            self.send_json(502, {"error": f"No se pudieron cargar los datos de Kobo: {error}"})
+            return
+        self.send_json(200, response)
+
     def do_POST(self):
         if not self.validate_local_request(require_origin=True):
             return
-        if urlsplit(self.path).path != "/api/run":
+        route = urlsplit(self.path).path
+        if route == "/api/supervision/search":
+            self.handle_supervision_search()
+            return
+        if route != "/api/run":
             self.send_json(404, {"error": "Recurso no encontrado."})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -255,15 +342,24 @@ class WorkflowHandler(BaseHTTPRequestHandler):
         print(f"[HTTP] {self.address_string()} {format_string % args}")
 
 
-def main():
+def main(argv: list[str] | None = None):
+    parser = argparse.ArgumentParser(description="Inicia las interfaces locales del censo.")
+    parser.add_argument(
+        "--page",
+        choices=("workflow", "supervision"),
+        default="workflow",
+        help="Interfaz que se abre al iniciar.",
+    )
+    args = parser.parse_args(argv)
+    page = "/" if args.page == "workflow" else "/supervision.html"
     try:
         server = ThreadingHTTPServer((HOST, PORT), WorkflowHandler)
     except OSError as error:
         print(f"No se pudo iniciar el servicio en {ORIGIN}: {error}", file=sys.stderr)
         return 1
-    print(f"Interfaz local: {ORIGIN}/", flush=True)
+    print(f"Interfaz local: {ORIGIN}{page}", flush=True)
     print("El servidor escucha solo en 127.0.0.1. Pulsa Ctrl+C para detenerlo.", flush=True)
-    webbrowser.open(f"{ORIGIN}/")
+    webbrowser.open(f"{ORIGIN}{page}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

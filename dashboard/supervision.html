@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Supervisión local de censos enviados a Kobo.">
+  <title>Supervisión de censos</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #17212b;
+      background: #f3f6f8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 32px, 1040px); margin: 32px auto; }
+    h1 { margin: 0; font-size: clamp(25px, 4vw, 34px); }
+    .intro, .hint { color: #526170; }
+    .intro { margin: 7px 0 24px; }
+    .panel, .submission {
+      background: white;
+      border: 1px solid #dce3e8;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgb(22 39 54 / 5%);
+    }
+    .panel { padding: 18px; }
+    .connection-panel { margin-bottom: 14px; }
+    .mode-help { margin: 10px 0 0; font-size: 13px; }
+    form { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(190px, .7fr) auto; gap: 12px; }
+    label { display: grid; gap: 6px; font-size: 13px; font-weight: 650; }
+    input, select, button {
+      min-height: 42px;
+      border: 1px solid #bdc9d2;
+      border-radius: 7px;
+      font: inherit;
+    }
+    input, select { width: 100%; padding: 8px 10px; background: white; }
+    .actions { display: flex; align-items: end; gap: 8px; }
+    button { padding: 8px 14px; color: white; background: #075277; border-color: #075277; font-weight: 650; cursor: pointer; }
+    button.secondary { color: #075277; background: white; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .status { min-height: 24px; margin: 15px 0 0; color: #34495a; font-size: 14px; }
+    .status.error { color: #9e261e; }
+    .hint { margin: 10px 0 0; font-size: 12px; }
+    .results-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 25px 0 12px; }
+    .results-heading h2 { margin: 0; font-size: 19px; }
+    #loadedAt { color: #526170; font-size: 12px; }
+    #results { display: grid; gap: 11px; }
+    .submission { padding: 15px 17px; }
+    .submission-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+    .submission h3 { margin: 0; font-size: 16px; }
+    .form-tag { color: #526170; font-size: 12px; }
+    .details-line { display: flex; flex-wrap: wrap; gap: 5px 16px; margin: 9px 0 0; font-size: 14px; }
+    .details-line span { overflow-wrap: anywhere; }
+    details { margin-top: 12px; border-top: 1px solid #e7ecef; padding-top: 10px; }
+    summary { width: fit-content; color: #075277; font-size: 14px; font-weight: 650; cursor: pointer; }
+    ul { display: flex; flex-wrap: wrap; gap: 7px; padding: 0; margin: 10px 0 0; list-style: none; }
+    li { padding: 4px 9px; color: #173c52; background: #e9f3f7; border-radius: 20px; font-size: 13px; }
+    .empty { padding: 20px 4px; color: #526170; }
+    @media (max-width: 720px) {
+      main { width: min(100% - 20px, 1040px); margin: 18px auto; }
+      form { grid-template-columns: 1fr; }
+      .actions { align-items: stretch; }
+      .actions button { flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Supervisión de censos</h1>
+      <p class="intro">Busca envíos de Kobo por encuestador o teléfono, y revisa sus albergues y números de vivienda.</p>
+    </header>
+
+    <section class="panel connection-panel" aria-label="Modo de conexión">
+      <label for="connectionMode">
+        Conexión a Kobo
+        <select id="connectionMode">
+          <option value="python">Servidor local Python (recomendado, no requiere CORS)</option>
+          <option value="standalone">HTML standalone (requiere CORS en Kobo)</option>
+        </select>
+      </label>
+      <p id="modeHelp" class="mode-help"></p>
+      <p id="localServerHelp" class="hint" hidden>
+        Para usar el servidor local, ejecuta <code>iniciar_supervision.bat</code> y abre
+        <a href="http://127.0.0.1:8765/supervision.html">la página de supervisión local</a>.
+      </p>
+    </section>
+
+    <section id="settingsPanel" class="panel settings-panel" aria-label="Configuración de Kobo" hidden>
+      <label for="settingsFile">
+        Archivo settings.json
+        <input id="settingsFile" type="file" accept=".json,application/json">
+      </label>
+      <p class="hint">Selecciona tu archivo local. El token solo se conserva en memoria. Kobo debe permitir CORS para el origen de esta página y el encabezado <code>Authorization</code>.</p>
+    </section>
+
+    <section class="panel" aria-label="Filtros de submissions">
+      <form id="filters">
+        <label for="query">
+          Encuestador o número de teléfono
+          <input id="query" type="search" maxlength="100" autocomplete="off" placeholder="Ej.: María López o 0981 123456">
+        </label>
+        <label for="shelter">
+          Albergue
+          <select id="shelter" disabled>
+            <option value="">Todos los albergues</option>
+          </select>
+        </label>
+        <div class="actions">
+          <button id="searchButton" type="submit" disabled>Buscar</button>
+          <button id="refreshButton" class="secondary" type="button" disabled>Actualizar Kobo</button>
+        </div>
+      </form>
+      <p id="status" class="status" role="status" aria-live="polite">Selecciona settings.json para conectar con Kobo.</p>
+      <p class="hint">Por privacidad, no se muestran respuestas del censo; el detalle incluye únicamente los números de vivienda.</p>
+    </section>
+
+    <div class="results-heading">
+      <h2>Submissions</h2>
+      <span id="loadedAt"></span>
+    </div>
+    <section id="results" aria-live="polite" aria-label="Resultados de búsqueda"></section>
+  </main>
+
+  <script>
+    "use strict";
+
+    const FORM_SCHEMAS = [
+      {
+        familiesField: "familias",
+        enumeratorField: "enc_nombre",
+        phoneField: "enc_celular",
+        shelterField: "albergue",
+        housingNumberField: "nro_vivienda"
+      },
+      {
+        familiesField: "familias",
+        enumeratorField: "enc_nombre",
+        phoneField: "enc_celular",
+        shelterField: "albergue",
+        housingNumberField: "nro_vivienda"
+      }
+    ];
+
+    const connectionMode = document.getElementById("connectionMode");
+    const modeHelp = document.getElementById("modeHelp");
+    const localServerHelp = document.getElementById("localServerHelp");
+    const settingsPanel = document.getElementById("settingsPanel");
+    const settingsFile = document.getElementById("settingsFile");
+    const form = document.getElementById("filters");
+    const queryInput = document.getElementById("query");
+    const shelterSelect = document.getElementById("shelter");
+    const searchButton = document.getElementById("searchButton");
+    const refreshButton = document.getElementById("refreshButton");
+    const status = document.getElementById("status");
+    const results = document.getElementById("results");
+    const loadedAt = document.getElementById("loadedAt");
+    let configuration = null;
+    let records = [];
+    let requestController = null;
+    let activeRequest = false;
+    const isLocalServer = location.origin === "http://127.0.0.1:8765";
+
+    function setStatus(message, isError) {
+      status.textContent = message;
+      status.className = `status${isError ? " error" : ""}`;
+    }
+
+    function formatDate(value) {
+      if (!value) return "Fecha no disponible";
+      const date = new Date(value);
+      return Number.isNaN(date.getTime())
+        ? value
+        : date.toLocaleString("es-PY", { dateStyle: "short", timeStyle: "short" });
+    }
+
+    function parseSettings(text) {
+      const json = text.replace(/^[ \t]*\/\/[^\r\n]*(?:\r?\n|$)/gm, "");
+      const parsed = JSON.parse(json);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("settings.json debe contener un objeto JSON.");
+      }
+      const server = parsed.kobo_server;
+      const token = parsed.api_token;
+      const assets = parsed.asset_uuid ?? parsed.asset_uid;
+      const assetList = typeof assets === "string" ? [assets] : assets;
+      if (
+        typeof server !== "string"
+        || !server.trim()
+        || typeof token !== "string"
+        || !token.trim()
+        || !Array.isArray(assetList)
+        || assetList.length === 0
+        || assetList.some(asset => typeof asset !== "string" || !asset.trim())
+      ) {
+        throw new Error("settings.json debe incluir kobo_server, api_token y uno o más asset_uuid.");
+      }
+
+      const serverUrl = new URL(server.trim());
+      if (serverUrl.protocol !== "https:") {
+        throw new Error("kobo_server debe usar HTTPS para proteger el token.");
+      }
+      const normalizedAssets = assetList.map(asset => asset.trim());
+      if (new Set(normalizedAssets).size !== normalizedAssets.length) {
+        throw new Error("asset_uuid contiene valores duplicados.");
+      }
+      return {
+        server: serverUrl.href.replace(/\/+$/, ""),
+        origin: serverUrl.origin,
+        token: token.trim(),
+        assets: normalizedAssets
+      };
+    }
+
+    function getValue(record, field, fallback = null) {
+      if (!record || typeof record !== "object") return fallback;
+      if (Object.prototype.hasOwnProperty.call(record, field)) return record[field];
+      const suffix = `/${field}`;
+      const key = Object.keys(record).find(name => name.endsWith(suffix));
+      return key ? record[key] : fallback;
+    }
+
+    function asText(value) {
+      return value == null ? "" : String(value).trim();
+    }
+
+    function extractSubmission(submission, formIndex) {
+      const schema = FORM_SCHEMAS[formIndex] || FORM_SCHEMAS[0];
+      const families = getValue(submission, schema.familiesField, []) || [];
+      if (!Array.isArray(families)) {
+        throw new Error(`El campo ${schema.familiesField} no contiene una lista de familias.`);
+      }
+      const housingNumbers = [];
+      for (const family of families) {
+        if (!family || typeof family !== "object") {
+          throw new Error("Kobo devolvió un registro de familia no válido.");
+        }
+        const value = getValue(family, schema.housingNumberField, []);
+        for (const number of Array.isArray(value) ? value : [value]) {
+          if (asText(number)) housingNumbers.push(asText(number));
+        }
+      }
+      return {
+        submitted_at: asText(getValue(submission, "_submission_time", "")),
+        enumerator: asText(getValue(submission, schema.enumeratorField, "")),
+        phone: asText(getValue(submission, schema.phoneField, "")),
+        shelter: asText(getValue(submission, schema.shelterField, "")),
+        housing_numbers: housingNumbers,
+        form: `Formulario ${String(formIndex + 1).padStart(2, "0")}`
+      };
+    }
+
+    async function fetchAsset(config, asset, formIndex, signal) {
+      const schema = FORM_SCHEMAS[formIndex] || FORM_SCHEMAS[0];
+      const fields = [
+        "_submission_time",
+        schema.enumeratorField,
+        schema.phoneField,
+        schema.shelterField,
+        `${schema.familiesField}.${schema.housingNumberField}`
+      ];
+      const params = new URLSearchParams({
+        format: "json",
+        limit: "1000",
+        fields: JSON.stringify(fields)
+      });
+      const endpoint = `${config.server}/api/v2/assets/${encodeURIComponent(asset)}/data/?${params}`;
+      let next = endpoint;
+      const projected = [];
+      while (next) {
+        const pageUrl = new URL(next, `${config.server}/`);
+        if (pageUrl.origin !== config.origin) {
+          throw new Error("Kobo devolvió una URL de paginación fuera del servidor configurado.");
+        }
+        const response = await fetch(pageUrl.href, {
+          mode: "cors",
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          headers: { Authorization: `Token ${config.token}` },
+          signal
+        });
+        if (!response.ok) {
+          throw new Error(`Kobo respondió HTTP ${response.status} al consultar un formulario.`);
+        }
+        const page = await response.json();
+        if (!page || !Array.isArray(page.results)) {
+          throw new Error("La respuesta de Kobo no contiene una lista de submissions.");
+        }
+        projected.push(...page.results.map(submission => extractSubmission(submission, formIndex)));
+        next = page.next || "";
+      }
+      return projected;
+    }
+
+    function normalizeText(value) {
+      return value.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
+    }
+
+    function digits(value) {
+      return value.replace(/\D/g, "");
+    }
+
+    function filterRecords(query, shelter) {
+      const normalizedQuery = normalizeText(query.trim());
+      const phoneQuery = digits(query);
+      const normalizedShelter = normalizeText(shelter.trim());
+      return records.filter(record => {
+        if (normalizedShelter && normalizeText(record.shelter) !== normalizedShelter) return false;
+        if (!normalizedQuery) return true;
+        return normalizeText(record.enumerator).includes(normalizedQuery)
+          || (phoneQuery && digits(record.phone).includes(phoneQuery));
+      }).sort((left, right) => right.submitted_at.localeCompare(left.submitted_at));
+    }
+
+    function renderShelters(shelters) {
+      const selected = shelterSelect.value;
+      const sortedShelters = [...new Set(shelters.filter(Boolean))]
+        .sort((left, right) => normalizeText(left).localeCompare(normalizeText(right)));
+      shelterSelect.replaceChildren(new Option("Todos los albergues", ""));
+      for (const name of sortedShelters) shelterSelect.add(new Option(name, name));
+      shelterSelect.value = sortedShelters.includes(selected) ? selected : "";
+    }
+
+    function renderResults(submissions) {
+      results.replaceChildren();
+      if (!submissions.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "No hay submissions para esos filtros.";
+        results.append(empty);
+        return;
+      }
+
+      const fragment = document.createDocumentFragment();
+      for (const submission of submissions) {
+        const card = document.createElement("article");
+        card.className = "submission";
+        const top = document.createElement("div");
+        top.className = "submission-top";
+        const title = document.createElement("h3");
+        title.textContent = formatDate(submission.submitted_at);
+        const formTag = document.createElement("span");
+        formTag.className = "form-tag";
+        formTag.textContent = submission.form;
+        top.append(title, formTag);
+        card.append(top);
+
+        const detailsLine = document.createElement("p");
+        detailsLine.className = "details-line";
+        for (const [label, value] of [
+          ["Encuestador", submission.enumerator],
+          ["Teléfono", submission.phone],
+          ["Albergue", submission.shelter]
+        ]) {
+          const item = document.createElement("span");
+          item.textContent = `${label}: ${value || "No registrado"}`;
+          detailsLine.append(item);
+        }
+        card.append(detailsLine);
+
+        const detail = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = `Números de vivienda (${submission.housing_numbers.length})`;
+        detail.append(summary);
+        if (submission.housing_numbers.length) {
+          const list = document.createElement("ul");
+          for (const number of submission.housing_numbers) {
+            const item = document.createElement("li");
+            item.textContent = number;
+            list.append(item);
+          }
+          detail.append(list);
+        } else {
+          const none = document.createElement("p");
+          none.className = "hint";
+          none.textContent = "No se registraron números de vivienda.";
+          detail.append(none);
+        }
+        card.append(detail);
+        fragment.append(card);
+      }
+      results.append(fragment);
+    }
+
+    function searchStandalone() {
+      const query = queryInput.value;
+      const shelter = shelterSelect.value;
+      if (!query.trim() && !shelter.trim()) {
+        renderResults([]);
+        setStatus("Escribe un nombre o teléfono, o selecciona un albergue para ver resultados.", false);
+        return;
+      }
+      const matches = filterRecords(query, shelter);
+      renderResults(matches);
+      setStatus(`${matches.length} submission(s) encontrado(s).`, false);
+    }
+
+    async function searchLocal(refresh = false) {
+      if (!isLocalServer) {
+        localServerHelp.hidden = false;
+        setStatus("Para usar el modo Python, inicia iniciar_supervision.bat y abre la página local.", true);
+        return;
+      }
+      if (activeRequest) return;
+      activeRequest = true;
+      connectionMode.disabled = true;
+      searchButton.disabled = true;
+      refreshButton.disabled = true;
+      setStatus(refresh ? "Actualizando submissions desde Kobo…" : "Consultando el servicio local…", false);
+      try {
+        const response = await fetch("/api/supervision/search", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Local-Workflow": "1"
+          },
+          body: JSON.stringify({
+            query: queryInput.value,
+            shelter: shelterSelect.value,
+            refresh
+          })
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "No se pudo completar la búsqueda local.");
+        renderShelters(payload.shelters);
+        renderResults(payload.results);
+        loadedAt.textContent = payload.loadedAt
+          ? `Datos cargados: ${formatDate(payload.loadedAt)}`
+          : "";
+        if (payload.requiresFilter) {
+          setStatus("Escribe un nombre o teléfono, o selecciona un albergue para ver resultados.", false);
+        } else {
+          setStatus(`${payload.total} submission(s) encontrado(s).`, false);
+        }
+      } catch (error) {
+        results.replaceChildren();
+        setStatus(error.message || "Error al consultar Kobo mediante Python.", true);
+      } finally {
+        activeRequest = false;
+        connectionMode.disabled = false;
+        searchButton.disabled = false;
+        refreshButton.disabled = false;
+        shelterSelect.disabled = false;
+      }
+    }
+
+    async function loadSubmissions() {
+      if (!configuration) return;
+      requestController?.abort();
+      requestController = new AbortController();
+      const { signal } = requestController;
+      connectionMode.disabled = true;
+      settingsFile.disabled = true;
+      searchButton.disabled = true;
+      refreshButton.disabled = true;
+      shelterSelect.disabled = true;
+      results.replaceChildren();
+      setStatus("Conectando con Kobo…", false);
+      try {
+        const loadedRecords = [];
+        for (let index = 0; index < configuration.assets.length; index += 1) {
+          setStatus(`Descargando submissions del formulario ${index + 1} de ${configuration.assets.length}…`, false);
+          loadedRecords.push(...await fetchAsset(configuration, configuration.assets[index], index, signal));
+        }
+        records = loadedRecords;
+        renderShelters(records.map(record => record.shelter));
+        loadedAt.textContent = `Datos cargados: ${formatDate(new Date().toISOString())}`;
+        shelterSelect.disabled = false;
+        searchButton.disabled = false;
+        refreshButton.disabled = false;
+        setStatus(`${records.length} submission(s) cargado(s).`, false);
+        searchStandalone();
+      } catch (error) {
+        if (error.name === "AbortError") return;
+        records = [];
+        renderShelters(records.map(record => record.shelter));
+        loadedAt.textContent = "";
+        setStatus(
+          error instanceof TypeError
+              ? "No se pudo conectar con Kobo. Revisa la conexión y la configuración CORS para el origen de esta página y el encabezado Authorization."
+            : error.message || "Error al consultar Kobo.",
+          true
+        );
+      } finally {
+        connectionMode.disabled = false;
+        if (!signal.aborted) {
+          settingsFile.disabled = false;
+          searchButton.disabled = !configuration;
+          refreshButton.disabled = !configuration;
+          shelterSelect.disabled = !configuration;
+        }
+      }
+    }
+
+    async function switchMode() {
+      const standalone = connectionMode.value === "standalone";
+      settingsPanel.hidden = !standalone;
+      localServerHelp.hidden = true;
+      records = [];
+      results.replaceChildren();
+      loadedAt.textContent = "";
+      shelterSelect.replaceChildren(new Option("Todos los albergues", ""));
+      shelterSelect.disabled = true;
+      searchButton.disabled = true;
+      refreshButton.disabled = true;
+      requestController?.abort();
+      configuration = null;
+      settingsFile.value = "";
+
+      if (standalone) {
+        modeHelp.textContent = "Consulta Kobo directamente desde el navegador. Requiere que Kobo permita CORS; selecciona settings.json para empezar.";
+        settingsFile.disabled = false;
+        setStatus("Selecciona settings.json para conectar con Kobo.", false);
+        return;
+      }
+
+      modeHelp.textContent = "Consulta Kobo mediante el servicio Python local. No requiere CORS y el token permanece en el equipo, en settings.json.";
+      settingsFile.disabled = true;
+      if (!isLocalServer) {
+        localServerHelp.hidden = false;
+        setStatus("Inicia el servicio local con iniciar_supervision.bat para usar este modo.", false);
+        return;
+      }
+      await searchLocal(false);
+    }
+
+    settingsFile.addEventListener("change", async () => {
+      if (connectionMode.value !== "standalone") return;
+      const file = settingsFile.files[0];
+      if (!file) return;
+      requestController?.abort();
+      configuration = null;
+      records = [];
+      results.replaceChildren();
+      loadedAt.textContent = "";
+      shelterSelect.replaceChildren(new Option("Todos los albergues", ""));
+      shelterSelect.disabled = true;
+      searchButton.disabled = true;
+      refreshButton.disabled = true;
+      try {
+        configuration = parseSettings(await file.text());
+        await loadSubmissions();
+      } catch (error) {
+        setStatus(error.message || "No se pudo leer settings.json.", true);
+      }
+    });
+
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (connectionMode.value === "python") {
+        searchLocal(false);
+      } else {
+        searchStandalone();
+      }
+    });
+    connectionMode.addEventListener("change", switchMode);
+    refreshButton.addEventListener("click", () => {
+      if (connectionMode.value === "python") {
+        searchLocal(true);
+      } else {
+        loadSubmissions();
+      }
+    });
+
+    connectionMode.value = isLocalServer ? "python" : "standalone";
+    switchMode();
+  </script>
+</body>
+</html>

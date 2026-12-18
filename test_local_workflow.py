@@ -5,6 +5,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 import local_workflow
 
@@ -48,10 +49,12 @@ class LocalWorkflowServerTests(unittest.TestCase):
         local_workflow.ORIGIN = self.original_origin
         self.temporary.cleanup()
 
-    def request(self, path, payload=None, origin=None, marker="1"):
-        data = None if payload is None else json.dumps(payload).encode("utf-8")
+    def request(self, path, payload=None, origin=None, marker="1", body=None):
+        data = body
+        if data is None and payload is not None:
+            data = json.dumps(payload).encode("utf-8")
         headers = {}
-        if data is not None:
+        if payload is not None or body is not None:
             headers = {
                 "Content-Type": "application/json",
                 "Origin": origin or self.base_url,
@@ -68,22 +71,72 @@ class LocalWorkflowServerTests(unittest.TestCase):
             response = error
         return response.code, response.read()
 
-    def test_only_serves_the_workflow_and_dashboard_pages(self):
+    def test_serves_local_interfaces_and_supervision_page(self):
         workflow_status, workflow_page = self.request("/")
         dashboard_status, dashboard_page = self.request("/dashboard.html")
+        supervision_status, supervision_page = self.request("/supervision.html")
         private_file_status, _ = self.request("/settings.json")
 
         self.assertEqual(workflow_status, 200)
         self.assertIn(b"Ejecutar flujo completo", workflow_page)
         self.assertEqual(dashboard_status, 200)
         self.assertIn(b"leaflet@1.9.4", dashboard_page)
+        self.assertEqual(supervision_status, 200)
+        self.assertIn(b"Servidor local Python", supervision_page)
         self.assertEqual(private_file_status, 404)
+
+    def test_supervision_search_returns_only_the_filtered_payload(self):
+        expected = {
+            "shelters": ["Centro"],
+            "results": [
+                {
+                    "submitted_at": "2026-12-18T10:00:00Z",
+                    "enumerator": "Ana",
+                    "phone": "0981123456",
+                    "shelter": "Centro",
+                    "housing_numbers": ["12"],
+                    "form": "Formulario 01",
+                }
+            ],
+            "total": 1,
+            "loadedAt": "2026-12-18T10:01:00+00:00",
+            "requiresFilter": False,
+        }
+        with patch(
+            "local_workflow.supervision_response",
+            return_value=expected,
+        ):
+            status, body = self.request(
+                "/api/supervision/search",
+                {"query": "Ana", "shelter": "Centro", "refresh": False},
+            )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+
+    def test_supervision_search_requires_local_origin_and_custom_header(self):
+        status_origin, _ = self.request(
+            "/api/supervision/search",
+            {"query": "Ana", "shelter": "", "refresh": False},
+            origin="http://example.test",
+            body=b"",
+        )
+        status_header, _ = self.request(
+            "/api/supervision/search",
+            {"query": "Ana", "shelter": "", "refresh": False},
+            marker="",
+            body=b"",
+        )
+
+        self.assertEqual(status_origin, 403)
+        self.assertEqual(status_header, 403)
 
     def test_rejects_non_local_origin(self):
         status, _ = self.request(
             "/api/run",
             {"confirmOverwrite": True},
             origin="http://example.test",
+            body=b"",
         )
 
         self.assertEqual(status, 403)
@@ -94,6 +147,7 @@ class LocalWorkflowServerTests(unittest.TestCase):
             "/api/run",
             {"confirmOverwrite": True},
             marker="",
+            body=b"",
         )
 
         self.assertEqual(status, 403)

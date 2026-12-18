@@ -34,3 +34,18 @@ Puedes arrastrar, acercar y alejar; las ubicaciones aproximadas agregadas se man
 con el mapa. Requiere conexión a internet para cargar Leaflet y el mapa base. El reporte no incluye
 `pueblo_indigena` ni `org_base_cual`. No selecciones archivos de `zona_restringida` ni de
 `zona_restringida_desencriptada`.
+
+## Supervisión de submissions Kobo
+
+Ejecuta `iniciar_supervision.bat` para iniciar la interfaz con el modo **Servidor local Python**.
+El servicio lee `settings.json`, consulta Kobo desde el equipo y no requiere CORS. Solo escucha en
+`127.0.0.1`, y no envía el token al navegador.
+
+En la lista **Conexión a Kobo** también puedes elegir **HTML standalone**. Abre `supervision.html`
+directamente y selecciona `settings.json`; este modo consulta desde JavaScript, requiere que Kobo
+permita CORS y mantiene el token en la memoria del navegador. Si CORS no está disponible, utiliza el
+modo Python. El navegador no puede leer por sí solo el archivo junto al HTML, por eso se selecciona
+manualmente en standalone.
+
+El mapeo de campos de supervisión está en `FORM_SCHEMAS` en `supervision.html`, en el mismo orden que
+`asset_uuid`. Para el modo Python, este se apoya en `datos_a_descargar.json`.

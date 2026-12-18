@@ -55,6 +55,22 @@ El lanzador web `iniciar_flujo_local.bat` activa este modo automáticamente ante
 Excel. Esto evita el vínculo directo entre las zonas por identificador, pero no descarta posibles
 riesgos de reidentificación por otros atributos de los datos.
 
+## Supervisión local de submissions
+
+Ejecute `iniciar_supervision.bat` para abrir la interfaz en modo **Servidor local Python**. Este modo
+consulta Kobo desde Python usando las credenciales de `settings.json` y no depende de CORS. El servicio
+solo escucha en `127.0.0.1`; el token no se entrega al navegador.
+
+Busque por nombre o teléfono, o seleccione un albergue. La lista muestra fecha de envío,
+encuestador, teléfono y albergue; al expandir un submission solo aparecen los números de vivienda.
+El botón **Actualizar Kobo** vuelve a descargar los datos; la caché local dura cinco minutos.
+
+La interfaz también ofrece **HTML standalone**, que consulta Kobo directamente desde JavaScript.
+Para usarlo, abra `dashboard/supervision.html`, seleccione `settings.json` y asegúrese de que Kobo
+permita CORS para el origen de la página y el encabezado `Authorization`. Si CORS no está habilitado,
+use el modo Python. En el modo standalone, el token queda en memoria del navegador mientras la página
+está abierta; úselo únicamente en una computadora confiable.
+
 ## Desencriptar archivos PII
 
 Los archivos `.csv.enc` de `dir_zona1_pii` se pueden desencriptar con `desencriptar_pii.py`.

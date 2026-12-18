@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Dashboard local para explorar los datos públicos del censo de emergencia.">
   <title>Censo de emergencia | Dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
     :root {
       color-scheme: light;
@@ -126,39 +127,8 @@
       cursor: pointer;
     }
     .need.active, .need:hover { color: white; background: var(--blue); border-color: var(--blue); }
-    .map-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .map-embed-zoom {
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      z-index: 3;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      border: 1px solid #9a9a9a;
-      border-radius: 4px;
-      background: white;
-      box-shadow: 0 1px 5px rgb(0 0 0 / 35%);
-    }
-    .map-embed-zoom button {
-      min-width: 30px;
-      min-height: 30px;
-      padding: 0;
-      color: #333;
-      border: 0;
-      border-radius: 0;
-      font: 700 20px/1 Arial, sans-serif;
-      cursor: pointer;
-    }
-    .map-embed-zoom button + button { border-top: 1px solid #ccc; }
-    .map-embed-zoom button:hover { background: #f4f4f4; }
     .map { position: relative; height: 460px; overflow: hidden; background: #e7eef1; border-radius: 10px; }
-    .map-background, .map-markers { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .map-background { border: 0; }
-    .map-markers { pointer-events: none; }
-    .map-attribution { position: absolute; right: 4px; bottom: 3px; z-index: 2; padding: 2px 5px; background: rgb(255 255 255 / 85%); font-size: 11px; }
-    .map-attribution a { color: #075277; }
-    .map-message { position: absolute; left: 10px; bottom: 8px; z-index: 1; padding: 4px 7px; color: #673c00; background: rgb(255 249 225 / 92%); border-radius: 4px; font-size: 12px; }
+    .map-message { position: absolute; left: 10px; bottom: 34px; z-index: 1000; padding: 4px 7px; color: #673c00; background: rgb(255 249 225 / 92%); border-radius: 4px; font-size: 12px; pointer-events: none; }
     .other-needs { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
     .other-needs h3 { margin: 0 0 8px; font-size: 15px; }
     .empty { padding: 15px 0; color: var(--muted); font-size: 13px; }
@@ -208,7 +178,7 @@
     </header>
 
     <p id="status" class="status" role="status" aria-live="polite">
-      Para comenzar, elige la carpeta <strong>zona_publica</strong> o un archivo Excel con las hojas hogares, familias y personas. Los datos se procesan en este navegador.
+      Para comenzar, elige la carpeta <strong>zona_publica</strong> con los CSV por partes o consolidados, o un archivo Excel con las hojas hogares, familias y personas. Los datos se procesan en este navegador.
     </p>
 
     <section id="dashboard" hidden aria-label="Indicadores del censo">
@@ -377,21 +347,15 @@
             <p id="mapLabel" class="note"></p>
           </div>
           <div id="map" class="map">
-            <iframe id="osmMap" class="map-background" title="Mapa base de OpenStreetMap" loading="lazy"></iframe>
-            <svg id="mapMarkers" class="map-markers" role="img" aria-label="Concentraciones agregadas de hogares con ubicación"></svg>
-            <div class="map-embed-zoom" aria-label="Controles de zoom del mapa">
-              <button id="zoomIn" type="button" aria-label="Acercar mapa">+</button>
-              <button id="zoomOut" type="button" aria-label="Alejar mapa">−</button>
-            </div>
             <span id="mapMessage" class="map-message" hidden></span>
-            <span class="map-attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors · <a id="openMap" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">Abrir mapa</a></span>
           </div>
-          <p class="note">Las coordenadas provienen de <code>bg_location</code>, agrupadas en celdas aproximadas; solo se muestran las que contienen al menos 3 hogares. El mapa base requiere conexión a internet.</p>
+          <p class="note">Las coordenadas provienen de <code>bg_location</code>, agrupadas en celdas aproximadas; solo se muestran las que contienen al menos 3 hogares. Arrastra para desplazarte y usa la rueda, los botones o los gestos para acercar y alejar. El mapa base requiere conexión a internet.</p>
         </section>
       </div>
     </section>
   </main>
 
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     "use strict";
 
@@ -400,6 +364,7 @@
       "familias_01.csv", "familias_02.csv",
       "personas_01.csv", "personas_02.csv"
     ];
+    const CONSOLIDATED_FILES = ["hogares.csv", "familias.csv", "personas.csv"];
     const AGE_GROUPS = [
       ["0 a 4", age => age !== null && age < 5],
       ["5 a 11", age => age !== null && age >= 5 && age < 12],
@@ -436,8 +401,9 @@
       people: [],
       peopleColumns: [],
       selectedNeed: "",
-      mapZoomOffset: 0,
-      visibleMapHouseholds: []
+      map: null,
+      mapMarkerLayer: null,
+      mapHasInitialView: false
     };
 
     function parseCSV(text, name) {
@@ -729,11 +695,42 @@
     async function loadFiles(fileList) {
       const filesByName = new Map();
       for (const file of fileList) {
-        if (file.name.toLowerCase().endsWith(".csv")) filesByName.set(file.name.toLowerCase(), file);
+        if (!file.name.toLowerCase().endsWith(".csv")) continue;
+        const name = file.name.toLowerCase();
+        if (filesByName.has(name)) {
+          throw new Error(`Hay más de un archivo «${file.name}». Selecciona la carpeta exacta de los CSV que quieres cargar.`);
+        }
+        filesByName.set(name, file);
       }
+
+      const availableConsolidated = CONSOLIDATED_FILES.filter(name => filesByName.has(name));
+      if (availableConsolidated.length && availableConsolidated.length !== CONSOLIDATED_FILES.length) {
+        const missingConsolidated = CONSOLIDATED_FILES.filter(name => !filesByName.has(name));
+        throw new Error(
+          `El conjunto de CSV consolidados está incompleto. Faltan: ${missingConsolidated.join(", ")}. No se cargarán otros CSV para evitar mezclar exportaciones.`
+        );
+      }
+
+      if (availableConsolidated.length) {
+        setStatus("Leyendo y validando los tres CSV consolidados…", "");
+        const parsed = new Map();
+        for (const name of CONSOLIDATED_FILES) {
+          parsed.set(name, parseCSV(await filesByName.get(name).text(), name));
+        }
+        applyDataset(
+          parsed.get("hogares.csv"),
+          parsed.get("familias.csv"),
+          parsed.get("personas.csv"),
+          "CSV consolidados"
+        );
+        return;
+      }
+
       const missing = REQUIRED_FILES.filter(name => !filesByName.has(name));
       if (missing.length) {
-        throw new Error(`No se encontraron los seis CSV públicos. Faltan: ${missing.join(", ")}.`);
+        throw new Error(
+          `No se encontraron los tres CSV consolidados ni los seis CSV por partes. Faltan: ${missing.join(", ")}.`
+        );
       }
 
       setStatus("Leyendo y validando los seis archivos…", "");
@@ -778,7 +775,7 @@
       state.people = people.map(row => ({ ...row, age: numberOrNull(row.edad) }));
       state.peopleColumns = people.length ? Object.keys(people[0]) : [];
       state.selectedNeed = "";
-      state.mapZoomOffset = 0;
+      state.mapHasInitialView = false;
       populateFilters();
       $("dashboard").hidden = false;
       render();
@@ -1012,22 +1009,22 @@
       return person.age !== null && person.age >= 60;
     }
 
-    function mercatorPoint(lat, lon, zoom) {
-      const size = 256 * 2 ** zoom;
-      const boundedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
-      const sinLat = Math.sin(boundedLat * Math.PI / 180);
-      return {
-        x: (lon + 180) / 360 * size,
-        y: (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * size
-      };
-    }
+    function initializeMap() {
+      if (state.map) return true;
+      const message = $("mapMessage");
+      if (typeof L === "undefined") {
+        message.textContent = "No se pudo cargar Leaflet. Comprueba tu conexión a internet y vuelve a cargar el dashboard.";
+        message.hidden = false;
+        return false;
+      }
 
-    function inverseMercatorPoint(x, y, zoom) {
-      const size = 256 * 2 ** zoom;
-      const longitude = x / size * 360 - 180;
-      const mercatorY = Math.PI - 2 * Math.PI * y / size;
-      const latitude = 180 / Math.PI * Math.atan(Math.sinh(mercatorY));
-      return { latitude, longitude };
+      state.map = L.map("map", { scrollWheelZoom: true }).setView([-25.3, -57.6], 11);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors",
+        maxZoom: 19
+      }).addTo(state.map);
+      state.mapMarkerLayer = L.layerGroup().addTo(state.map);
+      return true;
     }
 
     function renderMap(households) {
@@ -1039,73 +1036,33 @@
       }
       const visible = [...grouped].filter(([, count]) => count >= 3);
       $("mapLabel").textContent = `${points.length.toLocaleString("es")} hogares con bg_location; ${visible.length.toLocaleString("es")} celdas visibles (mínimo 3 hogares).`;
-      const frame = $("osmMap");
-      const svg = $("mapMarkers");
       const message = $("mapMessage");
-      svg.replaceChildren();
-      message.hidden = true;
-      state.visibleMapHouseholds = households;
+      if (!initializeMap()) return;
+
+      state.mapMarkerLayer.clearLayers();
       if (!visible.length) {
-        frame.removeAttribute("src");
-        frame.dataset.src = "";
         message.textContent = "No hay celdas con suficientes hogares ubicados para mostrarlas.";
         message.hidden = false;
         return;
       }
 
-      const map = $("map");
-      const width = Math.max(map.clientWidth, 320);
-      const height = Math.max(map.clientHeight, 300);
-      const coords = visible.map(([cell]) => cell.split(",").map(Number));
-      const projected = coords.map(([lat, lon]) => mercatorPoint(lat, lon, 0));
-      const minX = Math.min(...projected.map(point => point.x));
-      const maxX = Math.max(...projected.map(point => point.x));
-      const minY = Math.min(...projected.map(point => point.y));
-      const maxY = Math.max(...projected.map(point => point.y));
-      const spanX = Math.max(maxX - minX, 0.0001);
-      const spanY = Math.max(maxY - minY, 0.0001);
-      const fitZoom = Math.floor(Math.log2(Math.min((width - 72) / spanX, (height - 72) / spanY)));
-      const zoom = Math.max(3, Math.min(18, fitZoom + state.mapZoomOffset));
-      const scale = 2 ** zoom;
-      const center = {
-        x: (minX + maxX) / 2 * scale,
-        y: (minY + maxY) / 2 * scale
-      };
-      svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-
-      const bboxWidth = width * 0.9;
-      const bboxHeight = height * 0.9;
-      const northWest = inverseMercatorPoint(center.x - bboxWidth / 2, center.y - bboxHeight / 2, zoom);
-      const southEast = inverseMercatorPoint(center.x + bboxWidth / 2, center.y + bboxHeight / 2, zoom);
-      const bbox = [
-        northWest.longitude,
-        southEast.latitude,
-        southEast.longitude,
-        northWest.latitude
-      ].map(value => value.toFixed(6)).join(",");
-      const frameUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik`;
-      if (frame.dataset.src !== frameUrl) {
-        frame.dataset.src = frameUrl;
-        frame.src = frameUrl;
-      }
-      const centerCoordinate = inverseMercatorPoint(center.x, center.y, zoom);
-      $("openMap").href = `https://www.openstreetmap.org/#map=${zoom}/${centerCoordinate.latitude.toFixed(5)}/${centerCoordinate.longitude.toFixed(5)}`;
-
+      message.hidden = true;
+      const bounds = [];
       for (const [cell, count] of visible) {
         const [lat, lon] = cell.split(",").map(Number);
-        const projectedPoint = mercatorPoint(lat, lon, zoom);
-        const circle = document.createElementNS(svg.namespaceURI, "circle");
-        circle.setAttribute("cx", String(width / 2 + projectedPoint.x - center.x));
-        circle.setAttribute("cy", String(height / 2 + projectedPoint.y - center.y));
-        circle.setAttribute("r", String(Math.min(25, 5 + Math.sqrt(count) * 2.5)));
-        circle.setAttribute("fill", "#0876a8");
-        circle.setAttribute("fill-opacity", ".65");
-        circle.setAttribute("stroke", "#075277");
-        circle.setAttribute("stroke-width", "2");
-        const title = document.createElementNS(svg.namespaceURI, "title");
-        title.textContent = `${count} hogares`;
-        circle.append(title);
-        svg.append(circle);
+        const coordinate = [lat, lon];
+        bounds.push(coordinate);
+        L.circleMarker(coordinate, {
+          radius: Math.min(25, 5 + Math.sqrt(count) * 2.5),
+          color: "#075277",
+          weight: 2,
+          fillColor: "#0876a8",
+          fillOpacity: 0.65
+        }).bindPopup(`${count.toLocaleString("es")} hogares en esta celda agregada`).addTo(state.mapMarkerLayer);
+      }
+      if (!state.mapHasInitialView) {
+        state.map.fitBounds(bounds, { padding: [24, 24], maxZoom: 14 });
+        state.mapHasInitialView = true;
       }
     }
 
@@ -1292,15 +1249,6 @@
       state.selectedNeed = "";
       render();
     });
-    $("zoomIn").addEventListener("click", () => {
-      state.mapZoomOffset = Math.min(5, state.mapZoomOffset + 1);
-      renderMap(state.visibleMapHouseholds);
-    });
-    $("zoomOut").addEventListener("click", () => {
-      state.mapZoomOffset = Math.max(-5, state.mapZoomOffset - 1);
-      renderMap(state.visibleMapHouseholds);
-    });
-
     $("folderInput").addEventListener("change", async event => {
       if (!event.target.files.length) return;
       try {

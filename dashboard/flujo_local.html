@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Flujo local del censo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: #17364b;
+      background: #f2f6f9;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(760px, 100% - 32px); margin: 48px auto; }
+    section { padding: 28px; background: white; border: 1px solid #dce6ed; border-radius: 14px; box-shadow: 0 2px 8px rgb(22 57 78 / 6%); }
+    h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); }
+    p { color: #536e7e; }
+    button, a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin: 8px 8px 0 0; padding: 9px 16px; border: 1px solid #0876a8; border-radius: 8px; color: white; background: #0876a8; font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    a.secondary { color: #075277; background: white; }
+    #status { margin-top: 20px; padding: 14px; border-radius: 8px; background: #edf4f7; color: #17364b; }
+    #status[data-stage="error"] { color: #8a1f1f; background: #fff0ef; }
+    #status[data-stage="done"] { color: #175c35; background: #eaf7ef; }
+    .note { font-size: 13px; }
+    [hidden] { display: none !important; }
+    button:focus-visible, a:focus-visible { outline: 3px solid #edaa37; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main>
+    <section>
+      <h1>Flujo local del censo</h1>
+      <p>Ejecuta en este equipo la extracción y anonimización con el ETL de Python y luego genera el Excel unificado con las salidas públicas. El ETL usa la configuración local para autenticarse con Kobo y descargar los registros; la transformación y consolidación se realizan en este equipo.</p>
+      <p class="note">El ETL se ejecuta con <code>--desvincular-publicos</code>: genera tres CSV en <code>desvinculados</code> con claves aleatorias para relacionar sus tablas entre sí, distintas de las claves de los CSV cifrados; no se guarda un mapeo ni se modifican los CSV públicos anteriores. El servicio solo acepta conexiones desde este equipo y ejecuta estos dos pasos fijos. No permite introducir comandos ni rutas. Si el Excel unificado ya existe, se te pedirá confirmación antes de reemplazarlo. Revisa que <code>settings.json</code> esté configurado y que Excel no tenga abierto el archivo de salida.</p>
+      <button id="run" type="button">Ejecutar flujo completo</button>
+      <a id="openDashboard" class="secondary" href="/dashboard.html" target="_blank" rel="noopener noreferrer">Abrir dashboard</a>
+      <div id="status" role="status" aria-live="polite" data-stage="idle">Conectando al servicio local…</div>
+      <p class="note">Mantén abierta esta ventana de terminal durante el flujo. Para detener el servicio después, pulsa Ctrl+C en esa ventana.</p>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    const statusBox = document.getElementById("status");
+    const runButton = document.getElementById("run");
+
+    function showStatus(state) {
+      statusBox.dataset.stage = state.stage;
+      statusBox.textContent = state.message;
+      runButton.disabled = state.running;
+    }
+
+    async function refreshStatus() {
+      try {
+        const response = await fetch("/api/status", { cache: "no-store" });
+        if (!response.ok) throw new Error(`Estado local no disponible (${response.status}).`);
+        showStatus(await response.json());
+      } catch (error) {
+        statusBox.dataset.stage = "error";
+        statusBox.textContent = `${error.message} Comprueba que el servicio local siga abierto.`;
+        runButton.disabled = true;
+      }
+    }
+
+    async function startWorkflow(confirmOverwrite) {
+      const response = await fetch("/api/run", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Local-Workflow": "1"
+        },
+        body: JSON.stringify({ confirmOverwrite })
+      });
+      const result = await response.json();
+      if (response.status === 409 && !confirmOverwrite &&
+          String(result.error || "").includes("debe confirmarse su reemplazo")) {
+        if (window.confirm("El Excel unificado ya existe. ¿Deseas reemplazarlo?")) {
+          await startWorkflow(true);
+        } else {
+          runButton.disabled = false;
+          await refreshStatus();
+        }
+        return;
+      }
+      if (!response.ok) throw new Error(result.error || `No se pudo iniciar el flujo (${response.status}).`);
+      await refreshStatus();
+    }
+
+    runButton.addEventListener("click", async () => {
+      runButton.disabled = true;
+      try {
+        await startWorkflow(false);
+      } catch (error) {
+        statusBox.dataset.stage = "error";
+        statusBox.textContent = error.message;
+        runButton.disabled = false;
+      }
+    });
+
+    refreshStatus();
+    window.setInterval(refreshStatus, 1500);
+  </script>
+</body>
+</html>

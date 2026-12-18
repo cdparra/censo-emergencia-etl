@@ -3,7 +3,10 @@
 Abre `dashboard.html` directamente en una versión reciente de Chrome o Edge. No necesita instalar
 paquetes ni iniciar un servidor. La capa de OpenStreetMap sí requiere conexión a internet.
 
-1. Pulsa **Elegir carpeta zona_publica** y selecciona la carpeta `zona_publica` con los seis CSV.
+1. Pulsa **Elegir carpeta zona_publica** y selecciona la carpeta pública. Se admiten los seis CSV
+   por partes o los tres consolidados (`hogares.csv`, `familias.csv` y `personas.csv`). Si hay CSV
+   consolidados, deben estar los tres; el dashboard no mezcla conjuntos incompletos con otros CSV.
+   El modo `--desvincular-publicos` los escribe en la subcarpeta `desvinculados`.
 2. O pulsa **Elegir Excel (.xlsx)** y carga un libro con las hojas `hogares`, `familias` y
    `personas` (no importa si los nombres están en mayúsculas).
 3. Usa los filtros para explorar los indicadores, ingresos, empleo, seguridad, medios de vida,
@@ -24,7 +27,8 @@ los detalles adicionales de apoyos en los datos públicos, vuelve a generar los 
 actualiza el Excel consolidado. Si un archivo antiguo no contiene alguna de esas columnas, el
 dashboard lo indicará en el gráfico correspondiente.
 
-El mapa usa la vista incrustada oficial de OpenStreetMap; puedes desplazarla arrastrando el mapa.
-Envía al servicio el área aproximada mostrada, no el archivo de datos. El reporte no incluye
+El mapa usa Leaflet y teselas de OpenStreetMap, sin requerir una clave de API. Puedes arrastrar,
+acercar y alejar; las ubicaciones aproximadas agregadas se mantienen alineadas con el mapa.
+Requiere conexión a internet para cargar Leaflet y el mapa base. El reporte no incluye
 `pueblo_indigena` ni `org_base_cual`. No selecciones archivos de `zona_restringida` ni de
 `zona_restringida_desencriptada`.

@@ -40,6 +40,8 @@ con el mapa. Requiere conexión a internet para cargar Leaflet y el mapa base. E
 Ejecuta `iniciar_supervision.bat` para iniciar la interfaz con el modo **Servidor local Python**.
 El servicio lee `settings.json`, consulta Kobo desde el equipo y no requiere CORS. Solo escucha en
 `127.0.0.1`, y no envía el token al navegador.
+Los submissions se presentan en una tabla con una fila por envío; los números de vivienda aparecen
+en una columna, sin necesidad de desplegar detalles.
 
 En la lista **Conexión a Kobo** también puedes elegir **HTML standalone**. Abre `supervision.html`
 directamente y selecciona `settings.json`; este modo consulta desde JavaScript, requiere que Kobo

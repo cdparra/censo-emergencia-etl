@@ -18,7 +18,7 @@
     h1 { margin: 0; font-size: clamp(25px, 4vw, 34px); }
     .intro, .hint { color: #526170; }
     .intro { margin: 7px 0 24px; }
-    .panel, .submission {
+    .panel {
       background: white;
       border: 1px solid #dce3e8;
       border-radius: 12px;
@@ -46,17 +46,13 @@
     .results-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 25px 0 12px; }
     .results-heading h2 { margin: 0; font-size: 19px; }
     #loadedAt { color: #526170; font-size: 12px; }
-    #results { display: grid; gap: 11px; }
-    .submission { padding: 15px 17px; }
-    .submission-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
-    .submission h3 { margin: 0; font-size: 16px; }
-    .form-tag { color: #526170; font-size: 12px; }
-    .details-line { display: flex; flex-wrap: wrap; gap: 5px 16px; margin: 9px 0 0; font-size: 14px; }
-    .details-line span { overflow-wrap: anywhere; }
-    details { margin-top: 12px; border-top: 1px solid #e7ecef; padding-top: 10px; }
-    summary { width: fit-content; color: #075277; font-size: 14px; font-weight: 650; cursor: pointer; }
-    ul { display: flex; flex-wrap: wrap; gap: 7px; padding: 0; margin: 10px 0 0; list-style: none; }
-    li { padding: 4px 9px; color: #173c52; background: #e9f3f7; border-radius: 20px; font-size: 13px; }
+    .table-wrap { overflow-x: auto; border: 1px solid #dce3e8; border-radius: 9px; background: white; }
+    .submissions-table { width: 100%; min-width: 860px; border-collapse: collapse; text-align: left; }
+    .submissions-table th, .submissions-table td { padding: 11px 13px; border-bottom: 1px solid #e4eaee; vertical-align: top; }
+    .submissions-table th { color: #263b4a; background: #edf3f6; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .submissions-table td { color: #263642; font-size: 13px; overflow-wrap: anywhere; }
+    .submissions-table tbody tr:last-child td { border-bottom: 0; }
+    .submissions-table tbody tr:nth-child(even) { background: #f9fbfc; }
     .empty { padding: 20px 4px; color: #526170; }
     @media (max-width: 720px) {
       main { width: min(100% - 20px, 1040px); margin: 18px auto; }
@@ -114,7 +110,7 @@
         </div>
       </form>
       <p id="status" class="status" role="status" aria-live="polite">Selecciona settings.json para conectar con Kobo.</p>
-      <p class="hint">Por privacidad, no se muestran respuestas del censo; el detalle incluye únicamente los números de vivienda.</p>
+      <p class="hint">Por privacidad, no se muestran respuestas del censo; la tabla contiene solo los datos de supervisión y los números de vivienda.</p>
     </section>
 
     <div class="results-heading">
@@ -335,55 +331,47 @@
         return;
       }
 
-      const fragment = document.createDocumentFragment();
-      for (const submission of submissions) {
-        const card = document.createElement("article");
-        card.className = "submission";
-        const top = document.createElement("div");
-        top.className = "submission-top";
-        const title = document.createElement("h3");
-        title.textContent = formatDate(submission.submitted_at);
-        const formTag = document.createElement("span");
-        formTag.className = "form-tag";
-        formTag.textContent = submission.form;
-        top.append(title, formTag);
-        card.append(top);
-
-        const detailsLine = document.createElement("p");
-        detailsLine.className = "details-line";
-        for (const [label, value] of [
-          ["Encuestador", submission.enumerator],
-          ["Teléfono", submission.phone],
-          ["Albergue", submission.shelter]
-        ]) {
-          const item = document.createElement("span");
-          item.textContent = `${label}: ${value || "No registrado"}`;
-          detailsLine.append(item);
-        }
-        card.append(detailsLine);
-
-        const detail = document.createElement("details");
-        const summary = document.createElement("summary");
-        summary.textContent = `Números de vivienda (${submission.housing_numbers.length})`;
-        detail.append(summary);
-        if (submission.housing_numbers.length) {
-          const list = document.createElement("ul");
-          for (const number of submission.housing_numbers) {
-            const item = document.createElement("li");
-            item.textContent = number;
-            list.append(item);
-          }
-          detail.append(list);
-        } else {
-          const none = document.createElement("p");
-          none.className = "hint";
-          none.textContent = "No se registraron números de vivienda.";
-          detail.append(none);
-        }
-        card.append(detail);
-        fragment.append(card);
+      const wrapper = document.createElement("div");
+      wrapper.className = "table-wrap";
+      wrapper.setAttribute("role", "region");
+      wrapper.setAttribute("aria-label", "Tabla de submissions");
+      wrapper.setAttribute("tabindex", "0");
+      const table = document.createElement("table");
+      table.className = "submissions-table";
+      const headings = ["Fecha de envío", "Encuestador", "Teléfono", "Albergue", "Número(s) de vivienda", "Formulario"];
+      const head = document.createElement("thead");
+      const headerRow = document.createElement("tr");
+      for (const heading of headings) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = heading;
+        headerRow.append(cell);
       }
-      results.append(fragment);
+      head.append(headerRow);
+      table.append(head);
+      const body = document.createElement("tbody");
+      for (const submission of submissions) {
+        const row = document.createElement("tr");
+        const values = [
+          formatDate(submission.submitted_at),
+          submission.enumerator || "No registrado",
+          submission.phone || "No registrado",
+          submission.shelter || "No registrado",
+          submission.housing_numbers.length
+            ? submission.housing_numbers.join(", ")
+            : "No registrado",
+          submission.form || "No registrado"
+        ];
+        for (const value of values) {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.append(cell);
+        }
+        body.append(row);
+      }
+      table.append(body);
+      wrapper.append(table);
+      results.append(wrapper);
     }
 
     function searchStandalone() {

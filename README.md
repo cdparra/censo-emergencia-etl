@@ -61,8 +61,8 @@ Ejecute `iniciar_supervision.bat` para abrir la interfaz en modo **Servidor loca
 consulta Kobo desde Python usando las credenciales de `settings.json` y no depende de CORS. El servicio
 solo escucha en `127.0.0.1`; el token no se entrega al navegador.
 
-Busque por nombre o teléfono, o seleccione un albergue. La lista muestra fecha de envío,
-encuestador, teléfono y albergue; al expandir un submission solo aparecen los números de vivienda.
+Busque por nombre o teléfono, o seleccione un albergue. Los resultados se muestran en una tabla con
+fecha de envío, encuestador, teléfono, albergue, número(s) de vivienda y formulario.
 El botón **Actualizar Kobo** vuelve a descargar los datos; la caché local dura cinco minutos.
 
 La interfaz también ofrece **HTML standalone**, que consulta Kobo directamente desde JavaScript.

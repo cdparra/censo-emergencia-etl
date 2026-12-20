@@ -1,0 +1,17 @@
+{
+    "kobo_server": "https://kf.kobotoolbox.org",
+    "api_token":"kobo api token goes here",
+    "asset_uuid": [
+        "uuid 1",
+        "uuid 2, and more if needed"
+    ],
+    "secret_salt": "a phrase to initialize ID generation algorithms",
+    "encryption_key": "encryption key",
+    "modo_edad_personas": "exacta",
+    "dir_zona1_pii": "zona_restringida",
+    "dir_zona2_anon": "zona_publica", 
+    // output files
+    "households_filename": "hogares",
+    "families_filename": "familias",
+    "people_filename": "personas"
+}

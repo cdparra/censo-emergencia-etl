@@ -127,6 +127,10 @@
       cursor: pointer;
     }
     .need.active, .need:hover { color: white; background: var(--blue); border-color: var(--blue); }
+    .map-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .map-toolbar .note { margin: 0; }
+    .map-coordinate-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #365367; font-size: 13px; font-weight: 700; }
+    .map-coordinate { min-width: 220px; margin: 0; }
     .map { position: relative; height: 460px; overflow: hidden; background: #e7eef1; border-radius: 10px; }
     .map-message { position: absolute; left: 10px; bottom: 34px; z-index: 1000; padding: 4px 7px; color: #673c00; background: rgb(255 249 225 / 92%); border-radius: 4px; font-size: 12px; pointer-events: none; }
     .other-needs { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -147,6 +151,8 @@
       .wrap { padding: 10px; }
       .hero { align-items: flex-start; flex-direction: column; padding: 20px; }
       .filters, .grid { grid-template-columns: 1fr; }
+      .map-toolbar { align-items: stretch; flex-direction: column; }
+      .map-coordinate { width: 100%; min-width: 0; }
       .income-grid, .livelihood-grid { grid-template-columns: 1fr; }
       .wide { grid-column: auto; }
       .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -345,11 +351,17 @@
           <h2>Mapa de ubicaciones de hogares</h2>
           <div class="map-toolbar">
             <p id="mapLabel" class="note"></p>
+            <label class="map-coordinate-label" for="mapCoordinate">Coordenada
+              <select id="mapCoordinate" class="chart-unit map-coordinate">
+                <option value="bg_location">Ubicación del hogar (bg_location)</option>
+                <option value="start_geopoint">Inicio de encuesta (start_geopoint)</option>
+              </select>
+            </label>
           </div>
           <div id="map" class="map">
             <span id="mapMessage" class="map-message" hidden></span>
           </div>
-          <p class="note">Cada punto representa un hogar y usa sus coordenadas de <code>bg_location</code>. Si varios hogares comparten exactamente las mismas coordenadas, sus puntos pueden superponerse. Arrastra para desplazarte y usa la rueda, los botones o los gestos para acercar y alejar. El mapa base requiere conexión a internet.</p>
+          <p class="note">Cada punto representa un hogar y usa la coordenada seleccionada. Si varios hogares comparten exactamente las mismas coordenadas, sus puntos pueden superponerse. Arrastra para desplazarte y usa la rueda, los botones o los gestos para acercar y alejar. El mapa base requiere conexión a internet.</p>
         </section>
       </div>
     </section>
@@ -625,8 +637,8 @@
       return Number.isFinite(number) ? number : null;
     }
 
-    function parsePoint(household) {
-      const point = household.bg_location || "";
+    function parsePoint(household, field) {
+      const point = household[field] || "";
       const parts = point.trim().split(/\s+/).slice(0, 2).map(Number);
       if (parts.length !== 2 || !parts.every(Number.isFinite)) return null;
       const [lat, lon] = parts;
@@ -769,12 +781,25 @@
     }
 
     function applyDataset(households, families, people, format) {
-      requiredColumns(households, "hogares", ["hh_key", "albergue", "bg_location"]);
+      requiredColumns(households, "hogares", ["hh_key", "albergue"]);
+      const householdColumns = households.length ? Object.keys(households[0]) : [];
+      const coordinateFields = ["bg_location", "start_geopoint"];
+      if (!coordinateFields.some(field => householdColumns.includes(field))) {
+        throw new Error("hogares: se requiere la columna bg_location o start_geopoint para mostrar el mapa.");
+      }
       requiredColumns(families, "familias", ["fam_key", "hh_key", "barrio", "necesidades", "necesidades_otro", "hay_med", "medic_tipo"]);
       requiredColumns(people, "personas", ["person_key", "fam_key", "hh_key", "sexo", "edad", "embarazada"]);
 
-      state.households = households.map(row => ({ ...row, point: parsePoint(row) }));
-      state.householdColumns = households.length ? Object.keys(households[0]) : [];
+      state.households = households.map(row => ({
+        ...row,
+        point: parsePoint(row, "bg_location"),
+        startPoint: parsePoint(row, "start_geopoint")
+      }));
+      state.householdColumns = householdColumns;
+      $("mapCoordinate").querySelectorAll("option").forEach(option => {
+        option.disabled = !householdColumns.includes(option.value);
+      });
+      if ($("mapCoordinate").selectedOptions[0].disabled) $("mapCoordinate").value = coordinateFields.find(field => householdColumns.includes(field));
       updateLatestSubmission(households, state.householdColumns);
       state.families = families;
       state.familyColumns = families.length ? Object.keys(families[0]) : [];
@@ -1034,22 +1059,25 @@
     }
 
     function renderMap(households) {
-      const points = households.filter(row => row.point);
-      $("mapLabel").textContent = `${points.length.toLocaleString("es")} hogares con bg_location; se muestran como puntos individuales.`;
+      const coordinateField = $("mapCoordinate").value;
+      const pointField = coordinateField === "start_geopoint" ? "startPoint" : "point";
+      const points = households
+        .map(household => ({ household, coordinate: household[pointField] }))
+        .filter(item => item.coordinate);
+      $("mapLabel").textContent = `${points.length.toLocaleString("es")} hogares con coordenadas válidas de ${coordinateField}; se muestran como puntos individuales.`;
       const message = $("mapMessage");
       if (!initializeMap()) return;
 
       state.mapMarkerLayer.clearLayers();
       if (!points.length) {
-        message.textContent = "No hay hogares con coordenadas válidas para mostrar.";
+        message.textContent = `No hay hogares con coordenadas válidas de ${coordinateField} para mostrar.`;
         message.hidden = false;
         return;
       }
 
       message.hidden = true;
       const bounds = [];
-      for (const household of points) {
-        const coordinate = household.point;
+      for (const { household, coordinate } of points) {
         const popupContent = document.createElement("span");
         popupContent.textContent = `1 hogar${household.albergue ? ` · ${household.albergue}` : ""}`;
         bounds.push(coordinate);
@@ -1243,6 +1271,10 @@
     for (const id of ["shelterUnit", "neighborhoodUnit"]) {
       $(id).addEventListener("change", render);
     }
+    $("mapCoordinate").addEventListener("change", () => {
+      state.mapHasInitialView = false;
+      render();
+    });
     $("reset").addEventListener("click", () => {
       for (const id of ["shelterFilter", "neighborhoodFilter", "sexFilter", "ageFilter"]) $(id).value = "";
       $("shelterUnit").value = "people";

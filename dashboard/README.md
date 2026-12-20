@@ -30,9 +30,10 @@ actualiza el Excel consolidado. Si un archivo antiguo no contiene alguna de esas
 dashboard lo indicará en el gráfico correspondiente.
 
 El mapa usa Leaflet y teselas públicas de Esri World Street Map, sin requerir una clave de API.
-Muestra un punto individual por cada hogar con coordenadas válidas de `bg_location`; puntos con
-coordenadas idénticas pueden superponerse. Puedes arrastrar, acercar y alejar. Requiere conexión a
-internet para cargar Leaflet y el mapa base. El reporte no incluye
+El selector permite ver un punto individual por cada hogar con coordenadas válidas de
+`bg_location` o `start_geopoint`; las opciones que no existen en los datos se deshabilitan.
+Puntos con coordenadas idénticas pueden superponerse. Puedes arrastrar, acercar y alejar. Requiere
+conexión a internet para cargar Leaflet y el mapa base. El reporte no incluye
 `pueblo_indigena` ni `org_base_cual`. No selecciones archivos de `zona_restringida` ni de
 `zona_restringida_desencriptada`.
 

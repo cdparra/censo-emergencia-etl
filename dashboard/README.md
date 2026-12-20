@@ -12,7 +12,7 @@ paquetes ni iniciar un servidor. El mapa base requiere conexión a internet.
 2. O pulsa **Elegir Excel (.xlsx)** y carga un libro con las hojas `hogares`, `familias` y
    `personas` (no importa si los nombres están en mayúsculas).
 3. Usa los filtros para explorar los indicadores, ingresos, empleo, seguridad, medios de vida,
-   apoyos y ubicaciones agregadas.
+   apoyos y ubicaciones de hogares.
 
 La marca **Última actualización** muestra la fecha `fecha_envio` más reciente de la hoja `Hogares`.
 Si el campo no está disponible o no tiene fechas válidas, el dashboard lo indica.
@@ -30,8 +30,9 @@ actualiza el Excel consolidado. Si un archivo antiguo no contiene alguna de esas
 dashboard lo indicará en el gráfico correspondiente.
 
 El mapa usa Leaflet y teselas públicas de Esri World Street Map, sin requerir una clave de API.
-Puedes arrastrar, acercar y alejar; las ubicaciones aproximadas agregadas se mantienen alineadas
-con el mapa. Requiere conexión a internet para cargar Leaflet y el mapa base. El reporte no incluye
+Muestra un punto individual por cada hogar con coordenadas válidas de `bg_location`; puntos con
+coordenadas idénticas pueden superponerse. Puedes arrastrar, acercar y alejar. Requiere conexión a
+internet para cargar Leaflet y el mapa base. El reporte no incluye
 `pueblo_indigena` ni `org_base_cual`. No selecciones archivos de `zona_restringida` ni de
 `zona_restringida_desencriptada`.
 

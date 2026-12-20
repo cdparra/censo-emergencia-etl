@@ -342,14 +342,14 @@
           </section>
         </section>
         <section class="panel wide">
-          <h2>Mapa de viviendas por cuadrículas agregadas</h2>
+          <h2>Mapa de ubicaciones de hogares</h2>
           <div class="map-toolbar">
             <p id="mapLabel" class="note"></p>
           </div>
           <div id="map" class="map">
             <span id="mapMessage" class="map-message" hidden></span>
           </div>
-          <p class="note">Las coordenadas provienen de <code>bg_location</code>, agrupadas en celdas aproximadas; solo se muestran las que contienen al menos 3 hogares. Arrastra para desplazarte y usa la rueda, los botones o los gestos para acercar y alejar. El mapa base requiere conexión a internet.</p>
+          <p class="note">Cada punto representa un hogar y usa sus coordenadas de <code>bg_location</code>. Si varios hogares comparten exactamente las mismas coordenadas, sus puntos pueden superponerse. Arrastra para desplazarte y usa la rueda, los botones o los gestos para acercar y alejar. El mapa base requiere conexión a internet.</p>
         </section>
       </div>
     </section>
@@ -1035,36 +1035,31 @@
 
     function renderMap(households) {
       const points = households.filter(row => row.point);
-      const grouped = new Map();
-      for (const household of points) {
-        const cell = household.point.map(value => value.toFixed(3)).join(",");
-        grouped.set(cell, (grouped.get(cell) || 0) + 1);
-      }
-      const visible = [...grouped].filter(([, count]) => count >= 3);
-      $("mapLabel").textContent = `${points.length.toLocaleString("es")} hogares con bg_location; ${visible.length.toLocaleString("es")} celdas visibles (mínimo 3 hogares).`;
+      $("mapLabel").textContent = `${points.length.toLocaleString("es")} hogares con bg_location; se muestran como puntos individuales.`;
       const message = $("mapMessage");
       if (!initializeMap()) return;
 
       state.mapMarkerLayer.clearLayers();
-      if (!visible.length) {
-        message.textContent = "No hay celdas con suficientes hogares ubicados para mostrarlas.";
+      if (!points.length) {
+        message.textContent = "No hay hogares con coordenadas válidas para mostrar.";
         message.hidden = false;
         return;
       }
 
       message.hidden = true;
       const bounds = [];
-      for (const [cell, count] of visible) {
-        const [lat, lon] = cell.split(",").map(Number);
-        const coordinate = [lat, lon];
+      for (const household of points) {
+        const coordinate = household.point;
+        const popupContent = document.createElement("span");
+        popupContent.textContent = `1 hogar${household.albergue ? ` · ${household.albergue}` : ""}`;
         bounds.push(coordinate);
         L.circleMarker(coordinate, {
-          radius: Math.min(25, 5 + Math.sqrt(count) * 2.5),
+          radius: 5,
           color: "#075277",
           weight: 2,
           fillColor: "#0876a8",
-          fillOpacity: 0.65
-        }).bindPopup(`${count.toLocaleString("es")} hogares en esta celda agregada`).addTo(state.mapMarkerLayer);
+          fillOpacity: 0.8
+        }).bindPopup(popupContent).addTo(state.mapMarkerLayer);
       }
       if (!state.mapHasInitialView) {
         state.map.fitBounds(bounds, { padding: [24, 24], maxZoom: 14 });

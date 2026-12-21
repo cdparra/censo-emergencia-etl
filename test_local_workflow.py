@@ -272,6 +272,32 @@ class LocalWorkflowServerTests(unittest.TestCase):
         action.assert_called_once_with("package", {})
         self.assertEqual(local_workflow.public_status()["steps"]["package"], "running")
 
+    def test_successful_package_action_finishes_without_error(self):
+        package_path = self.output_dir / "censo_local_despliegue.zip"
+        local_workflow.update_state(
+            running=True,
+            steps={
+                "etl": "done",
+                "drive": "done",
+                "workbook": "done",
+                "workbook_drive": "done",
+                "package": "running",
+            },
+            public_mode="desvinculados",
+        )
+
+        with patch(
+            "local_workflow.create_deployment_package",
+            return_value=package_path,
+        ) as create_package:
+            local_workflow.run_action("package", {})
+
+        create_package.assert_called_once_with()
+        status = local_workflow.public_status()
+        self.assertEqual(status["steps"]["package"], "done")
+        self.assertEqual(status["stage"], "done")
+        self.assertFalse(status["running"])
+
     def test_requires_downstream_actions_to_use_the_etl_linkage_mode(self):
         local_workflow.update_state(
             steps={"etl": "done", "drive": "pending", "workbook": "pending"},

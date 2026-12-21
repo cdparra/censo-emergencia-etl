@@ -205,6 +205,7 @@ def run_action(action: str, options: dict):
                 message=message,
                 finished_at=timestamp(),
             )
+        return
     except WorkflowStepFailed as error:
         failed_action = action
         message = str(error)

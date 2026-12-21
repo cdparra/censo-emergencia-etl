@@ -9,7 +9,8 @@
     "encryption_key": "encryption key",
     "modo_edad_personas": "exacta",
     "dir_zona1_pii": "zona_restringida",
-    "dir_zona2_anon": "zona_publica", 
+    "dir_zona2_anon": "zona_publica",
+    "google_drive_folder_id": "replace_with_google_drive_folder_id",
     // output files
     "households_filename": "hogares",
     "families_filename": "familias",

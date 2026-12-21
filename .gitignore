@@ -222,6 +222,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 settings.json
+google_oauth_client.json
+google_drive_token.json
 *.csv
 *.enc
 *.sqlite3*

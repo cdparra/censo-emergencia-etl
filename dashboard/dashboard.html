@@ -1299,6 +1299,28 @@
         setStatus(error.message, "error");
       }
     });
+
+    async function loadGeneratedWorkbook() {
+      if (new URLSearchParams(location.search).get("loadLocal") !== "1") return;
+      try {
+        setStatus("Cargando el Excel local generado por el flujo…", "");
+        const response = await fetch("/api/public-workbook", { cache: "no-store" });
+        if (!response.ok) {
+          const result = await response.json();
+          throw new Error(result.error || `No se pudo cargar el Excel local (${response.status}).`);
+        }
+        const file = new File(
+          [await response.blob()],
+          "censo_datos_publicos_unificados.xlsx",
+          { type: response.headers.get("Content-Type") || "" }
+        );
+        await loadExcel(file);
+      } catch (error) {
+        setStatus(`${error.message} Puedes cargar el Excel manualmente.`, "error");
+      }
+    }
+
+    loadGeneratedWorkbook();
   </script>
 </body>
 </html>

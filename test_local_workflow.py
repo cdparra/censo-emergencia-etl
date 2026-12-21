@@ -21,6 +21,7 @@ class LocalWorkflowServerTests(unittest.TestCase):
         self.original_port = local_workflow.PORT
         self.original_origin = local_workflow.ORIGIN
         self.original_config_loader = local_workflow.load_config
+        self.original_state = local_workflow.public_status()
         local_workflow.load_config = lambda: {"dir_zona2_anon": str(self.output_dir)}
 
         self.server = local_workflow.ThreadingHTTPServer(
@@ -38,6 +39,8 @@ class LocalWorkflowServerTests(unittest.TestCase):
             message="Listo para ejecutar el flujo local.",
             started_at=None,
             finished_at=None,
+            steps={"etl": "pending", "drive": "pending", "workbook": "pending"},
+            public_mode=None,
         )
 
     def tearDown(self):
@@ -47,6 +50,7 @@ class LocalWorkflowServerTests(unittest.TestCase):
         local_workflow.load_config = self.original_config_loader
         local_workflow.PORT = self.original_port
         local_workflow.ORIGIN = self.original_origin
+        local_workflow.update_state(**self.original_state)
         self.temporary.cleanup()
 
     def request(self, path, payload=None, origin=None, marker="1", body=None):
@@ -76,14 +80,18 @@ class LocalWorkflowServerTests(unittest.TestCase):
         dashboard_status, dashboard_page = self.request("/dashboard.html")
         supervision_status, supervision_page = self.request("/supervision.html")
         private_file_status, _ = self.request("/settings.json")
+        workbook_status, _ = self.request("/api/public-workbook")
 
         self.assertEqual(workflow_status, 200)
-        self.assertIn(b"Ejecutar flujo completo", workflow_page)
+        self.assertIn(b"Desvincular los identificadores p", workflow_page)
+        self.assertIn(b"Copiar CSV p", workflow_page)
+        self.assertIn(b"Power Query", workflow_page)
         self.assertEqual(dashboard_status, 200)
         self.assertIn(b"leaflet@1.9.4", dashboard_page)
         self.assertEqual(supervision_status, 200)
         self.assertIn(b"Servidor local Python", supervision_page)
         self.assertEqual(private_file_status, 404)
+        self.assertEqual(workbook_status, 409)
 
     def test_supervision_search_returns_only_the_filtered_payload(self):
         expected = {
@@ -133,8 +141,8 @@ class LocalWorkflowServerTests(unittest.TestCase):
 
     def test_rejects_non_local_origin(self):
         status, _ = self.request(
-            "/api/run",
-            {"confirmOverwrite": True},
+            "/api/run-etl",
+            {"unlinked": True},
             origin="http://example.test",
             body=b"",
         )
@@ -144,8 +152,8 @@ class LocalWorkflowServerTests(unittest.TestCase):
 
     def test_requires_custom_header_for_action(self):
         status, _ = self.request(
-            "/api/run",
-            {"confirmOverwrite": True},
+            "/api/run-etl",
+            {"unlinked": True},
             marker="",
             body=b"",
         )
@@ -154,9 +162,13 @@ class LocalWorkflowServerTests(unittest.TestCase):
         self.assertFalse(local_workflow.public_status()["running"])
 
     def test_requires_confirmation_before_replacing_existing_workbook(self):
+        local_workflow.update_state(
+            steps={"etl": "done", "drive": "done", "workbook": "pending"},
+            public_mode="desvinculados",
+        )
         status, body = self.request(
-            "/api/run",
-            {"confirmOverwrite": False},
+            "/api/create-workbook",
+            {"unlinked": True, "confirmOverwrite": False},
         )
 
         self.assertEqual(status, 409)
@@ -166,6 +178,72 @@ class LocalWorkflowServerTests(unittest.TestCase):
             (self.output_dir / local_workflow.OUTPUT_NAME).read_text(encoding="utf-8"),
             "existing workbook",
         )
+
+    def test_requires_etl_before_drive_or_excel_steps(self):
+        drive_status, _ = self.request("/api/upload-drive", {"unlinked": True})
+        workbook_status, _ = self.request(
+            "/api/create-workbook",
+            {"unlinked": True, "confirmOverwrite": True},
+        )
+
+        self.assertEqual(drive_status, 409)
+        self.assertEqual(workbook_status, 409)
+        self.assertFalse(local_workflow.public_status()["running"])
+
+    def test_requires_drive_upload_before_workbook_creation(self):
+        local_workflow.update_state(
+            steps={"etl": "done", "drive": "pending", "workbook": "pending"},
+            public_mode="desvinculados",
+        )
+        status, body = self.request(
+            "/api/create-workbook",
+            {"unlinked": True, "confirmOverwrite": True},
+        )
+
+        self.assertEqual(status, 409)
+        self.assertIn("copia de CSV públicos", json.loads(body)["error"])
+
+    def test_requires_downstream_actions_to_use_the_etl_linkage_mode(self):
+        local_workflow.update_state(
+            steps={"etl": "done", "drive": "pending", "workbook": "pending"},
+            public_mode="desvinculados",
+        )
+        drive_status, body = self.request("/api/upload-drive", {"unlinked": False})
+
+        self.assertEqual(drive_status, 409)
+        self.assertIn("Vuelve a ejecutar el ETL", json.loads(body)["error"])
+
+    def test_etl_action_requires_a_boolean_linkage_choice(self):
+        status, _ = self.request("/api/run-etl", {"unlinked": "yes"})
+
+        self.assertEqual(status, 400)
+        self.assertFalse(local_workflow.public_status()["running"])
+
+    def test_etl_action_starts_with_selected_unlinked_mode(self):
+        called = threading.Event()
+
+        def record_action(action, options):
+            called.set()
+
+        with patch("local_workflow.run_action", side_effect=record_action) as run_action:
+            status, body = self.request("/api/run-etl", {"unlinked": True})
+            self.assertTrue(called.wait(timeout=2))
+
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body)["message"], "Operación local iniciada.")
+        run_action.assert_called_once_with("etl", {"unlinked": True})
+        self.assertEqual(local_workflow.public_status()["steps"]["etl"], "running")
+
+    def test_serves_generated_workbook_only_after_workbook_step(self):
+        local_workflow.update_state(
+            steps={"etl": "done", "drive": "done", "workbook": "done"},
+            public_mode="desvinculados",
+        )
+
+        status, content = self.request("/api/public-workbook")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(content, b"existing workbook")
 
 
 if __name__ == "__main__":

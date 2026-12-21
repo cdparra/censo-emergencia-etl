@@ -51,9 +51,37 @@ archivos (`hogares.csv`, `familias.csv`, `personas.csv`) en `dir_zona2_anon/desv
 Los archivos de la carpeta pública original quedan intactos; para compartir o configurar Power
 Query en este modo, use solamente esa subcarpeta.
 
-El lanzador web `iniciar_flujo_local.bat` activa este modo automáticamente antes de consolidar el
-Excel. Esto evita el vínculo directo entre las zonas por identificador, pero no descarta posibles
-riesgos de reidentificación por otros atributos de los datos.
+En el flujo local, la opción **Desvincular los identificadores públicos** está activada por defecto.
+Al desactivarla, los CSV públicos conservan las claves vinculadas a la zona restringida. Esto evita
+el vínculo directo por identificador, pero no descarta posibles riesgos de reidentificación por
+otros atributos de los datos.
+
+## Flujo local paso a paso
+
+Ejecute `iniciar_flujo_local.bat` y use la página local para realizar las cuatro operaciones:
+
+1. **Descarga y cifrado** ejecuta el ETL de Kobo. Los CSV personales se guardan cifrados. El checkbox
+   controla si los identificadores públicos quedan desvinculados; por defecto está activado.
+2. **Copia a Google Drive** sube o actualiza únicamente los CSV públicos en la carpeta indicada por
+   `google_drive_folder_id` en `settings.json`. No se cambian permisos ni se publica la carpeta.
+   Reemplaza el valor de ejemplo por el ID de la carpeta de Drive (el segmento final de la URL).
+   En la primera copia, se necesita configurar la API de Google Drive y un cliente OAuth de tipo
+   **Aplicación de escritorio**. Descargue el JSON del cliente y guárdelo como
+   `google_oauth_client.json` en la raíz del proyecto. La primera autorización abre el navegador y
+   crea `google_drive_token.json` localmente; ambos archivos están excluidos de Git. La autorización
+   usa el permiso amplio de Drive necesario para agregar y actualizar archivos en una carpeta
+   existente por ID; considera autorizar una cuenta dedicada a este flujo.
+3. **Consolidación en Excel** crea `censo_datos_publicos_unificados.xlsx` con consultas Power Query
+   cargadas en hojas separadas. Requiere Microsoft Excel de escritorio en Windows y las dependencias
+   del proyecto (`python -m pip install -r requirements.txt`). Las consultas se actualizan desde
+   los CSV de la carpeta local del ETL; no requieren una URL pública de Drive. Si el libro existe,
+   se pide confirmación antes de reemplazarlo.
+4. **Dashboard** abre la página local y carga el libro generado. También se puede abrir
+   `dashboard/dashboard.html` directamente y seleccionar los datos manualmente.
+
+El servicio solo escucha en `127.0.0.1`. En modo vinculado, la página advierte antes de enviar CSV a
+Drive, porque sus identificadores permiten relacionarlos con datos restringidos. No guarde el
+cliente OAuth ni el token de acceso en el repositorio ni los comparta.
 
 ## Supervisión local de submissions
 

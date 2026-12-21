@@ -15,6 +15,13 @@ import requests
 
 from proteccion_datos import cargar_configuracion
 from supervision_data import cargar_registros_supervision, filtrar_registros, lista_albergues
+from workflow_integrations import (
+    OUTPUT_NAME as POWER_QUERY_OUTPUT_NAME,
+    WorkflowIntegrationError,
+    configured_public_directory,
+    create_power_query_workbook,
+    upload_public_csvs,
+)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -37,6 +44,8 @@ STATE = {
     "message": "Listo para ejecutar el flujo local.",
     "started_at": None,
     "finished_at": None,
+    "steps": {"etl": "pending", "drive": "pending", "workbook": "pending"},
+    "public_mode": None,
 }
 
 
@@ -64,7 +73,7 @@ def update_state(**changes):
 
 def public_status():
     with STATE_LOCK:
-        return dict(STATE)
+        return {**STATE, "steps": dict(STATE["steps"])}
 
 
 def timestamp():
@@ -124,79 +133,93 @@ def run_step(stage: str, script: str, arguments: list[str], secrets: list[str]):
         raise WorkflowStepFailed(stage, f"{stage} terminó con código {result.returncode}.")
 
 
-def run_workflow():
-    update_state(
-        running=True,
-        stage="etl",
-        message="Iniciando extracción y anonimización…",
-        started_at=timestamp(),
-        finished_at=None,
-    )
+def run_action(action: str, options: dict):
+    labels = {
+        "etl": "Descarga y cifrado de datos",
+        "drive": "Copia de datos públicos a Google Drive",
+        "workbook": "Consolidación en Excel con Power Query",
+    }
     try:
         config = load_config()
-        secrets = [
-            str(config.get(key, ""))
-            for key in ("api_token", "secret_salt", "encryption_key")
-        ]
-        public_dir = configured_public_dir(config)
-        unlinked_dir = public_dir / "desvinculados"
-        run_step(
-            "Extracción y anonimización",
-            "censo-emergencia-etl.py",
-            ["--desvincular-publicos"],
-            secrets,
-        )
-        run_step(
-            "Consolidación en Excel",
-            "combinar_bases_publicas.py",
-            [
-                "--input-dir",
-                str(unlinked_dir),
-                "--output",
-                str(public_dir / OUTPUT_NAME),
-                "--format",
-                "excel",
-                "--overwrite",
-            ],
-            secrets,
-        )
-    except WorkflowStepFailed as error:
-        update_state(
-            running=False,
-            stage="error",
-            message=str(error),
-            finished_at=timestamp(),
-        )
-        print(f"Error del flujo: {error}", file=sys.stderr, flush=True)
-        return
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        update_state(
-            running=False,
-            stage="error",
-            message=f"No se pudo preparar el flujo local: {error}",
-            finished_at=timestamp(),
-        )
-        print(f"Error del flujo local: {error}", file=sys.stderr, flush=True)
-        return
+        if action == "etl":
+            secrets = [
+                str(config.get(key, ""))
+                for key in ("api_token", "secret_salt", "encryption_key")
+            ]
+            arguments = ["--desvincular-publicos"] if options["unlinked"] else []
+            run_step("Descarga y cifrado de datos personales", "censo-emergencia-etl.py", arguments, secrets)
+            mode = "desvinculados" if options["unlinked"] else "vinculados"
+            with STATE_LOCK:
+                steps = dict(STATE["steps"])
+                steps.update(etl="done", drive="pending", workbook="pending")
+                STATE.update(
+                    steps=steps,
+                    public_mode=mode,
+                    running=False,
+                    stage="done",
+                    message=f"ETL completado. Los datos públicos quedaron {mode}.",
+                    finished_at=timestamp(),
+                )
+            return
 
-    update_state(
-        running=False,
-        stage="done",
-        message="Flujo completado. Los CSV públicos y el Excel unificado fueron actualizados.",
-        finished_at=timestamp(),
-    )
+        with STATE_LOCK:
+            unlinked = STATE["public_mode"] == "desvinculados"
+        if action == "drive":
+            uploaded = upload_public_csvs(config, unlinked)
+            message = f"Se copiaron {len(uploaded)} CSV públicos a la carpeta configurada en Google Drive."
+        else:
+            output_path = create_power_query_workbook(config, unlinked)
+            message = f"Excel con consultas Power Query creado: {output_path.name}."
+
+        with STATE_LOCK:
+            steps = dict(STATE["steps"])
+            steps[action] = "done"
+            STATE.update(
+                steps=steps,
+                running=False,
+                stage="done",
+                message=message,
+                finished_at=timestamp(),
+            )
+    except WorkflowStepFailed as error:
+        failed_action = action
+        message = str(error)
+        print(f"Error del flujo: {error}", file=sys.stderr, flush=True)
+    except (OSError, ValueError, KeyError, TypeError, ImportError, WorkflowIntegrationError) as error:
+        failed_action = action
+        message = str(error)
+        print(f"Error del flujo local: {error}", file=sys.stderr, flush=True)
+
+    with STATE_LOCK:
+        steps = dict(STATE["steps"])
+        steps[failed_action] = "error"
+        STATE.update(
+            steps=steps,
+            running=False,
+            stage="error",
+            message=f"{labels[action]}: {message}",
+            finished_at=timestamp(),
+        )
 
 
 class WorkflowHandler(BaseHTTPRequestHandler):
     server_version = "CensoLocalWorkflow/1.0"
 
-    def send_bytes(self, status: int, content_type: str, content: bytes):
+    def send_bytes(
+        self,
+        status: int,
+        content_type: str,
+        content: bytes,
+        extra_headers: dict[str, str] | None = None,
+    ):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(content)
 
@@ -230,6 +253,23 @@ class WorkflowHandler(BaseHTTPRequestHandler):
         elif route == "/supervision.html":
             path = ROOT / "dashboard" / "supervision.html"
             self.send_bytes(200, "text/html; charset=utf-8", path.read_bytes())
+        elif route == "/api/public-workbook":
+            status = public_status()
+            if status["steps"]["workbook"] != "done":
+                self.send_json(409, {"error": "El Excel todavía no fue generado en este flujo."})
+                return
+            try:
+                path = configured_public_directory(load_config()) / POWER_QUERY_OUTPUT_NAME
+                content = path.read_bytes()
+            except OSError as error:
+                self.send_json(404, {"error": f"No se encontró el Excel generado: {error}"})
+                return
+            self.send_bytes(
+                200,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                content,
+                {"Content-Disposition": f'attachment; filename="{POWER_QUERY_OUTPUT_NAME}"'},
+            )
         elif route == "/api/status":
             self.send_json(200, public_status())
         else:
@@ -276,6 +316,120 @@ class WorkflowHandler(BaseHTTPRequestHandler):
             return
         self.send_json(200, response)
 
+    def read_json_payload(self, maximum: int):
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            self.send_json(415, {"error": "Se requiere una solicitud JSON."})
+            return None
+        if self.headers.get("X-Local-Workflow") != "1":
+            self.send_json(403, {"error": "Solicitud local no válida."})
+            return None
+        try:
+            content_length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            content_length = 0
+        if content_length <= 0 or content_length > maximum:
+            self.send_json(400, {"error": "Tamaño de solicitud no válido."})
+            return None
+        try:
+            payload = json.loads(self.rfile.read(content_length))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self.send_json(400, {"error": "JSON no válido."})
+            return None
+        if not isinstance(payload, dict):
+            self.send_json(400, {"error": "Solicitud no válida."})
+            return None
+        return payload
+
+    def handle_workflow_action(self, route: str):
+        routes = {
+            "/api/run-etl": "etl",
+            "/api/upload-drive": "drive",
+            "/api/create-workbook": "workbook",
+        }
+        action = routes.get(route)
+        if action is None:
+            self.send_json(404, {"error": "Recurso no encontrado."})
+            return
+        payload = self.read_json_payload(512)
+        if payload is None:
+            return
+        if action == "etl":
+            if set(payload) != {"unlinked"} or not isinstance(payload["unlinked"], bool):
+                self.send_json(400, {"error": "La opción de desvinculación debe ser booleana."})
+                return
+            options = {"unlinked": payload["unlinked"]}
+        elif action == "workbook":
+            if (
+                set(payload) != {"unlinked", "confirmOverwrite"}
+                or not isinstance(payload["unlinked"], bool)
+                or not isinstance(payload["confirmOverwrite"], bool)
+            ):
+                self.send_json(400, {"error": "Las opciones del libro no son válidas."})
+                return
+            options = {
+                "unlinked": payload["unlinked"],
+                "confirmOverwrite": payload["confirmOverwrite"],
+            }
+            try:
+                output_path = configured_public_directory(load_config()) / OUTPUT_NAME
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                self.send_json(500, {"error": f"No se pudo leer la configuración local: {error}"})
+                return
+            if output_path.exists() and not payload["confirmOverwrite"]:
+                self.send_json(
+                    409,
+                    {"error": "El Excel unificado ya existe y debe confirmarse su reemplazo."},
+                )
+                return
+        else:
+            if set(payload) != {"unlinked"} or not isinstance(payload["unlinked"], bool):
+                self.send_json(400, {"error": "La opción de desvinculación debe ser booleana."})
+                return
+            options = {"unlinked": payload["unlinked"]}
+
+        with STATE_LOCK:
+            if action != "etl" and STATE["steps"]["etl"] != "done":
+                self.send_json(409, {"error": "Primero completa el paso de descarga y cifrado."})
+                return
+            if action == "workbook" and STATE["steps"]["drive"] != "done":
+                self.send_json(409, {"error": "Primero completa la copia de CSV públicos a Drive."})
+                return
+            if (
+                action != "etl"
+                and STATE["public_mode"] != (
+                    "desvinculados" if options["unlinked"] else "vinculados"
+                )
+            ):
+                self.send_json(
+                    409,
+                    {"error": "El modo elegido cambió. Vuelve a ejecutar el ETL con esa opción."},
+                )
+                return
+            if STATE["running"]:
+                self.send_json(409, {"error": "Ya hay un flujo local en ejecución."})
+                return
+            steps = dict(STATE["steps"])
+            steps[action] = "running"
+            if action == "etl":
+                steps.update(drive="pending", workbook="pending")
+            STATE.update(
+                steps=steps,
+                running=True,
+                stage=action,
+                message=f"Iniciando {action}…",
+                started_at=timestamp(),
+                finished_at=None,
+            )
+            if action == "etl":
+                STATE["public_mode"] = None
+        worker = threading.Thread(
+            target=run_action,
+            args=(action, options),
+            name=f"workflow-{action}",
+        )
+        worker.start()
+        self.send_json(202, {"message": "Operación local iniciada."})
+
     def do_POST(self):
         if not self.validate_local_request(require_origin=True):
             return
@@ -283,60 +437,7 @@ class WorkflowHandler(BaseHTTPRequestHandler):
         if route == "/api/supervision/search":
             self.handle_supervision_search()
             return
-        if route != "/api/run":
-            self.send_json(404, {"error": "Recurso no encontrado."})
-            return
-        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
-            self.send_json(415, {"error": "Se requiere una solicitud JSON."})
-            return
-        if self.headers.get("X-Local-Workflow") != "1":
-            self.send_json(403, {"error": "Solicitud local no válida."})
-            return
-        try:
-            content_length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            content_length = 0
-        if content_length <= 0 or content_length > 512:
-            self.send_json(400, {"error": "Tamaño de solicitud no válido."})
-            return
-        try:
-            payload = json.loads(self.rfile.read(content_length))
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            self.send_json(400, {"error": "JSON no válido."})
-            return
-        if not isinstance(payload, dict) or set(payload) != {"confirmOverwrite"}:
-            self.send_json(400, {"error": "Solicitud no válida."})
-            return
-        if not isinstance(payload["confirmOverwrite"], bool):
-            self.send_json(400, {"error": "La confirmación debe ser booleana."})
-            return
-
-        try:
-            output_path = configured_public_dir(load_config()) / OUTPUT_NAME
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            self.send_json(500, {"error": f"No se pudo leer la configuración local: {error}"})
-            return
-        if output_path.exists() and not payload["confirmOverwrite"]:
-            self.send_json(
-                409,
-                {"error": "El Excel unificado ya existe y debe confirmarse su reemplazo."},
-            )
-            return
-
-        with STATE_LOCK:
-            if STATE["running"]:
-                self.send_json(409, {"error": "Ya hay un flujo local en ejecución."})
-                return
-            STATE.update(
-                running=True,
-                stage="starting",
-                message="Preparando el flujo local…",
-                started_at=timestamp(),
-                finished_at=None,
-            )
-        worker = threading.Thread(target=run_workflow, name="workflow-local")
-        worker.start()
-        self.send_json(202, {"message": "Flujo local iniciado."})
+        self.handle_workflow_action(route)
 
     def log_message(self, format_string: str, *args):
         print(f"[HTTP] {self.address_string()} {format_string % args}")

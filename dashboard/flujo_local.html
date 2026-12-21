@@ -11,45 +11,178 @@
       font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
       color: #17364b;
       background: #f2f6f9;
+      --blue: #0876a8;
+      --blue-dark: #075277;
+      --line: #dce6ed;
+      --muted: #536e7e;
     }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    main { width: min(760px, 100% - 32px); margin: 48px auto; }
-    section { padding: 28px; background: white; border: 1px solid #dce6ed; border-radius: 14px; box-shadow: 0 2px 8px rgb(22 57 78 / 6%); }
+    main { width: min(840px, 100% - 32px); margin: 40px auto; }
+    .intro, .step { padding: 22px 24px; background: white; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 2px 8px rgb(22 57 78 / 6%); }
+    .intro { margin-bottom: 14px; }
     h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); }
-    p { color: #536e7e; }
-    button, a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin: 8px 8px 0 0; padding: 9px 16px; border: 1px solid #0876a8; border-radius: 8px; color: white; background: #0876a8; font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; }
-    button:disabled { opacity: .6; cursor: wait; }
-    a.secondary { color: #075277; background: white; }
-    #status { margin-top: 20px; padding: 14px; border-radius: 8px; background: #edf4f7; color: #17364b; }
+    h2 { margin: 0; font-size: 19px; }
+    p { color: var(--muted); }
+    .steps { display: grid; gap: 12px; }
+    .step-heading { display: flex; align-items: flex-start; gap: 12px; }
+    .number { display: grid; place-items: center; flex: 0 0 32px; height: 32px; color: white; background: var(--blue); border-radius: 50%; font-weight: 750; }
+    .step-heading p { margin: 4px 0 0; }
+    button, a.button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      margin: 12px 8px 0 0;
+      padding: 8px 14px;
+      border: 1px solid var(--blue);
+      border-radius: 8px;
+      color: white;
+      background: var(--blue);
+      font: inherit;
+      font-weight: 650;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    button:hover, a.button:hover { background: var(--blue-dark); }
+    button:disabled, a.button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; pointer-events: none; }
+    a.secondary { color: var(--blue-dark); background: white; }
+    a.secondary:hover { background: #edf6fa; }
+    .choice { display: flex; align-items: flex-start; gap: 10px; margin-top: 16px; color: #24465b; }
+    .choice input { width: 18px; height: 18px; margin: 4px 0 0; accent-color: var(--blue); }
+    .choice strong { display: block; }
+    .choice small { display: block; color: var(--muted); }
+    #linkedWarning { margin: 12px 0 0 28px; color: #8a4c00; font-size: 13px; }
+    .step-state { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .step[data-state="done"] .step-state { color: #17653b; font-weight: 700; }
+    .step[data-state="error"] .step-state { color: #a52b2b; font-weight: 700; }
+    #status { margin-top: 14px; padding: 14px; border-radius: 8px; background: #edf4f7; color: #17364b; }
     #status[data-stage="error"] { color: #8a1f1f; background: #fff0ef; }
     #status[data-stage="done"] { color: #175c35; background: #eaf7ef; }
-    .note { font-size: 13px; }
+    .note { margin-bottom: 0; font-size: 13px; }
     [hidden] { display: none !important; }
-    button:focus-visible, a:focus-visible { outline: 3px solid #edaa37; outline-offset: 2px; }
+    button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #edaa37; outline-offset: 2px; }
+    @media (max-width: 580px) {
+      main { margin: 18px auto; }
+      .intro, .step { padding: 18px; }
+      .step-heading { flex-wrap: wrap; }
+      .step-state { margin-left: 44px; }
+    }
   </style>
 </head>
 <body>
   <main>
-    <section>
+    <section class="intro">
       <h1>Flujo local del censo</h1>
-      <p>Ejecuta en este equipo la extracción y anonimización con el ETL de Python y luego genera el Excel unificado con las salidas públicas. El ETL usa la configuración local para autenticarse con Kobo y descargar los registros; la transformación y consolidación se realizan en este equipo.</p>
-      <p class="note">El ETL se ejecuta con <code>--desvincular-publicos</code>: genera tres CSV en <code>desvinculados</code> con claves aleatorias para relacionar sus tablas entre sí, distintas de las claves de los CSV cifrados; no se guarda un mapeo ni se modifican los CSV públicos anteriores. El servicio solo acepta conexiones desde este equipo y ejecuta estos dos pasos fijos. No permite introducir comandos ni rutas. Si el Excel unificado ya existe, se te pedirá confirmación antes de reemplazarlo. Revisa que <code>settings.json</code> esté configurado y que Excel no tenga abierto el archivo de salida.</p>
-      <button id="run" type="button">Ejecutar flujo completo</button>
-      <a id="openDashboard" class="secondary" href="/dashboard.html" target="_blank" rel="noopener noreferrer">Abrir dashboard</a>
-      <div id="status" role="status" aria-live="polite" data-stage="idle">Conectando al servicio local…</div>
-      <p class="note">Mantén abierta esta ventana de terminal durante el flujo. Para detener el servicio después, pulsa Ctrl+C en esa ventana.</p>
+      <p>Ejecuta cada operación en orden. La descarga y el cifrado se realizan localmente; el token de Kobo y las claves de cifrado no se envían al navegador ni a Google Drive.</p>
     </section>
+
+    <div class="steps">
+      <section id="step-etl" class="step" data-state="pending">
+        <div class="step-heading">
+          <span class="number">1</span>
+          <div>
+            <h2>Descarga y cifrado de datos personales</h2>
+            <p>Descarga los formularios Kobo, cifra los CSV personales y genera las tablas públicas.</p>
+          </div>
+          <span class="step-state">Pendiente</span>
+        </div>
+        <label class="choice">
+          <input id="unlinkPublic" type="checkbox" checked>
+          <span>
+            <strong>Desvincular los identificadores públicos de la zona restringida</strong>
+            <small>Recomendado. Genera claves aleatorias solo para relacionar las tablas públicas entre sí.</small>
+          </span>
+        </label>
+        <p id="linkedWarning" hidden>Sin esta opción, los identificadores públicos permiten vincular registros con los CSV cifrados de la zona restringida.</p>
+        <button id="runEtl" type="button">Ejecutar descarga y cifrado</button>
+      </section>
+
+      <section id="step-drive" class="step" data-state="pending">
+        <div class="step-heading">
+          <span class="number">2</span>
+          <div>
+            <h2>Copia de CSV públicos a Google Drive</h2>
+            <p>Copia o actualiza solo los CSV de hogares, familias y personas en la carpeta indicada en <code>settings.json</code>. No cambia los permisos de la carpeta. La autorización OAuth puede solicitar acceso amplio a Drive; usa una cuenta adecuada para este flujo.</p>
+          </div>
+          <span class="step-state">Pendiente</span>
+        </div>
+        <button id="uploadDrive" type="button" disabled>Copiar CSV públicos a Drive</button>
+      </section>
+
+      <section id="step-workbook" class="step" data-state="pending">
+        <div class="step-heading">
+          <span class="number">3</span>
+          <div>
+            <h2>Consolidación en Excel con Power Query</h2>
+            <p>Crea <code>censo_datos_publicos_unificados.xlsx</code> con consultas cargadas y listas para actualizar desde los CSV locales.</p>
+          </div>
+          <span class="step-state">Pendiente</span>
+        </div>
+        <button id="createWorkbook" type="button" disabled>Crear o actualizar Excel</button>
+      </section>
+
+      <section id="step-dashboard" class="step" data-state="pending">
+        <div class="step-heading">
+          <span class="number">4</span>
+          <div>
+            <h2>Apertura del dashboard</h2>
+            <p>Abre el dashboard y carga el Excel generado para visualizar los datos.</p>
+          </div>
+          <span class="step-state">Pendiente</span>
+        </div>
+        <a id="openDashboard" class="button secondary" href="/dashboard.html?loadLocal=1" target="_blank" rel="noopener noreferrer" aria-disabled="true">Abrir dashboard</a>
+      </section>
+    </div>
+
+    <div id="status" role="status" aria-live="polite" data-stage="idle">Conectando al servicio local…</div>
+    <p class="note">Requisitos: <code>settings.json</code> configurado, Excel de escritorio instalado y, para Drive, un cliente OAuth local de tipo “Aplicación de escritorio”. Mantén abierta la terminal del servicio. Para detenerlo, pulsa Ctrl+C en esa ventana.</p>
   </main>
   <script>
     "use strict";
     const statusBox = document.getElementById("status");
-    const runButton = document.getElementById("run");
+    const unlinkCheckbox = document.getElementById("unlinkPublic");
+    const buttons = {
+      etl: document.getElementById("runEtl"),
+      drive: document.getElementById("uploadDrive"),
+      workbook: document.getElementById("createWorkbook")
+    };
+    const stepElements = {
+      etl: document.getElementById("step-etl"),
+      drive: document.getElementById("step-drive"),
+      workbook: document.getElementById("step-workbook"),
+      dashboard: document.getElementById("step-dashboard")
+    };
+    const dashboardLink = document.getElementById("openDashboard");
+    let serverState = null;
+    let restoredMode = false;
 
     function showStatus(state) {
+      serverState = state;
       statusBox.dataset.stage = state.stage;
       statusBox.textContent = state.message;
-      runButton.disabled = state.running;
+      const stepLabels = { pending: "Pendiente", running: "En curso…", done: "Completado", error: "Error" };
+      if (state.public_mode && !restoredMode) {
+        unlinkCheckbox.checked = state.public_mode === "desvinculados";
+        document.getElementById("linkedWarning").hidden = unlinkCheckbox.checked;
+        restoredMode = true;
+      }
+      for (const [step, element] of Object.entries(stepElements)) {
+        const status = step === "dashboard" ? (state.steps.workbook === "done" ? "done" : "pending") : state.steps[step];
+        element.dataset.state = status;
+        element.querySelector(".step-state").textContent = stepLabels[status] || "Pendiente";
+      }
+      for (const [step, button] of Object.entries(buttons)) {
+        const selectedMode = unlinkCheckbox.checked ? "desvinculados" : "vinculados";
+        const modeMismatch = state.public_mode && state.public_mode !== selectedMode;
+        const previousStepIncomplete =
+          (step === "drive" && state.steps.etl !== "done") ||
+          (step === "workbook" && state.steps.drive !== "done");
+        button.disabled = state.running || modeMismatch || previousStepIncomplete;
+      }
+      const dashboardReady = state.steps.workbook === "done";
+      dashboardLink.setAttribute("aria-disabled", String(!dashboardReady));
+      dashboardLink.tabIndex = dashboardReady ? 0 : -1;
     }
 
     async function refreshStatus() {
@@ -58,45 +191,80 @@
         if (!response.ok) throw new Error(`Estado local no disponible (${response.status}).`);
         showStatus(await response.json());
       } catch (error) {
+        serverState = null;
         statusBox.dataset.stage = "error";
         statusBox.textContent = `${error.message} Comprueba que el servicio local siga abierto.`;
-        runButton.disabled = true;
+        Object.values(buttons).forEach(button => { button.disabled = true; });
+        dashboardLink.setAttribute("aria-disabled", "true");
       }
     }
 
-    async function startWorkflow(confirmOverwrite) {
-      const response = await fetch("/api/run", {
+    async function postAction(path, payload) {
+      const response = await fetch(path, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "X-Local-Workflow": "1"
         },
-        body: JSON.stringify({ confirmOverwrite })
+        body: JSON.stringify(payload)
       });
       const result = await response.json();
-      if (response.status === 409 && !confirmOverwrite &&
+      if (response.status === 409 && path === "/api/create-workbook" &&
           String(result.error || "").includes("debe confirmarse su reemplazo")) {
         if (window.confirm("El Excel unificado ya existe. ¿Deseas reemplazarlo?")) {
-          await startWorkflow(true);
-        } else {
-          runButton.disabled = false;
-          await refreshStatus();
+          await postAction(path, { ...payload, confirmOverwrite: true });
         }
         return;
       }
-      if (!response.ok) throw new Error(result.error || `No se pudo iniciar el flujo (${response.status}).`);
+      if (!response.ok) throw new Error(result.error || `La operación falló (${response.status}).`);
       await refreshStatus();
     }
 
-    runButton.addEventListener("click", async () => {
-      runButton.disabled = true;
+    buttons.etl.addEventListener("click", async () => {
+      if (!unlinkCheckbox.checked &&
+          !window.confirm("Los identificadores públicos permitirán vincular los registros con la zona restringida cifrada. ¿Deseas continuar?")) return;
+      buttons.etl.disabled = true;
       try {
-        await startWorkflow(false);
+        await postAction("/api/run-etl", { unlinked: unlinkCheckbox.checked });
       } catch (error) {
         statusBox.dataset.stage = "error";
         statusBox.textContent = error.message;
-        runButton.disabled = false;
+        await refreshStatus();
       }
+    });
+
+    buttons.drive.addEventListener("click", async () => {
+      if (serverState && serverState.public_mode !== "desvinculados" &&
+          !window.confirm("Estos CSV contienen identificadores vinculables a la zona restringida. ¿Confirmas copiarlos a Google Drive?")) return;
+      buttons.drive.disabled = true;
+      try {
+        await postAction("/api/upload-drive", {
+          unlinked: serverState.public_mode === "desvinculados"
+        });
+      } catch (error) {
+        statusBox.dataset.stage = "error";
+        statusBox.textContent = error.message;
+        await refreshStatus();
+      }
+    });
+
+    buttons.workbook.addEventListener("click", async () => {
+      buttons.workbook.disabled = true;
+      try {
+        await postAction("/api/create-workbook", {
+          unlinked: serverState.public_mode === "desvinculados",
+          confirmOverwrite: false
+        });
+      } catch (error) {
+        statusBox.dataset.stage = "error";
+        statusBox.textContent = error.message;
+        await refreshStatus();
+      }
+    });
+
+    document.getElementById("unlinkPublic").addEventListener("change", event => {
+      document.getElementById("linkedWarning").hidden = event.target.checked;
+      if (serverState) showStatus(serverState);
     });
 
     refreshStatus();

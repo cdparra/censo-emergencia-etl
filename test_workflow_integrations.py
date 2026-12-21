@@ -1,3 +1,4 @@
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from workflow_integrations import (
     WorkflowIntegrationError,
+    _drive_service,
     build_power_query_formula,
     public_csv_files,
     upload_public_csvs,
@@ -136,6 +138,25 @@ class WorkflowIntegrationTests(unittest.TestCase):
                 upload_public_csvs(self.config, unlinked=True)
 
         drive_service.assert_not_called()
+
+    @unittest.skipUnless(
+        all(
+            importlib.util.find_spec(module_name)
+            for module_name in (
+                "googleapiclient",
+                "google_auth_oauthlib",
+                "oauthlib",
+                "requests",
+            )
+        ),
+        "Google Drive dependencies are not installed",
+    )
+    def test_drive_dependencies_import_before_oauth_setup(self):
+        with patch.object(Path, "is_file", return_value=False):
+            with self.assertRaises(WorkflowIntegrationError) as error:
+                _drive_service()
+
+        self.assertIn("google_oauth_client.json", str(error.exception))
 
 
 if __name__ == "__main__":

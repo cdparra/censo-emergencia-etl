@@ -233,10 +233,12 @@ def _drive_service():
         from google.auth.exceptions import GoogleAuthError
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
-        from google_auth_oauthlib.flow import FlowExchangeError, InstalledAppFlow
+        from google_auth_oauthlib.flow import InstalledAppFlow
         from googleapiclient.discovery import build
         from googleapiclient.errors import HttpError
         from googleapiclient.http import MediaFileUpload
+        from oauthlib.oauth2.rfc6749.errors import OAuth2Error
+        from requests.exceptions import RequestException
     except ImportError as error:
         raise WorkflowIntegrationError(
             "La copia a Google Drive requiere google-api-python-client, "
@@ -262,7 +264,7 @@ def _drive_service():
             credentials = flow.run_local_server(port=0)
         token_file.write_text(credentials.to_json(), encoding="utf-8")
         service = build("drive", "v3", credentials=credentials, cache_discovery=False)
-    except (GoogleAuthError, FlowExchangeError, OSError) as error:
+    except (GoogleAuthError, OAuth2Error, RequestException, OSError) as error:
         raise WorkflowIntegrationError(
             f"No se pudo autorizar o conectar con Google Drive: {error}"
         ) from error

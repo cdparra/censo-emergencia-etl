@@ -1,6 +1,7 @@
 import os
 import re
 import tempfile
+import zipfile
 from pathlib import Path
 
 TABLES = (
@@ -10,6 +11,34 @@ TABLES = (
 )
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive"
 OUTPUT_NAME = "censo_datos_publicos_unificados.xlsx"
+DEPLOYMENT_PACKAGE_NAME = "censo_local_despliegue.zip"
+DEPLOYMENT_FILES = (
+    "README.md",
+    "LICENSE",
+    "requirements.txt",
+    "settings.json.sample",
+    "datos_a_descargar.json",
+    "censo-emergencia-etl.py",
+    "etl_censo.py",
+    "claves_publicas.py",
+    "combinar_bases_publicas.py",
+    "desencriptar_pii.py",
+    "proteccion_datos.py",
+    "supervision_data.py",
+    "local_workflow.py",
+    "workflow_integrations.py",
+    "iniciar_flujo_local.bat",
+    "iniciar_supervision.bat",
+    "dashboard/dashboard.html",
+    "dashboard/flujo_local.html",
+    "dashboard/supervision.html",
+    "dashboard/README.md",
+    "PowerQuery/ConfiguracionFuentes.m",
+    "PowerQuery/Familias.m",
+    "PowerQuery/fxTablaPublica.m",
+    "PowerQuery/Hogares.m",
+    "PowerQuery/Personas.m",
+)
 
 
 class WorkflowIntegrationError(Exception):
@@ -271,7 +300,7 @@ def _drive_service():
     return service, MediaFileUpload, HttpError, GoogleAuthError
 
 
-def upload_public_csvs(config: dict, unlinked: bool) -> list[str]:
+def _validated_drive_folder_id(config: dict) -> str:
     folder_id = config.get("google_drive_folder_id")
     if (
         not isinstance(folder_id, str)
@@ -282,8 +311,15 @@ def upload_public_csvs(config: dict, unlinked: bool) -> list[str]:
     folder_id = folder_id.strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]+", folder_id):
         raise ValueError("'google_drive_folder_id' tiene caracteres no válidos.")
-    _, files_by_table = public_csv_files(config, unlinked)
-    files = [path for table, _ in TABLES for path in files_by_table[table]]
+    return folder_id
+
+
+def _upload_files_to_drive(
+    folder_id: str,
+    files: list[Path],
+    mimetype: str,
+    description: str,
+) -> list[str]:
     service, media_upload, http_error, auth_error = _drive_service()
 
     existing_by_name = {}
@@ -316,7 +352,7 @@ def upload_public_csvs(config: dict, unlinked: bool) -> list[str]:
 
         uploaded = []
         for path in files:
-            media = media_upload(str(path), mimetype="text/csv", resumable=True)
+            media = media_upload(str(path), mimetype=mimetype, resumable=True)
             matching_ids = existing_by_name.get(path.name, [])
             if matching_ids:
                 service.files().update(
@@ -332,8 +368,72 @@ def upload_public_csvs(config: dict, unlinked: bool) -> list[str]:
                 ).execute()
             uploaded.append(path.name)
     except (http_error, auth_error) as error:
-        raise WorkflowIntegrationError(f"No se pudo copiar los CSV a Google Drive: {error}") from error
+        raise WorkflowIntegrationError(
+            f"No se pudo copiar {description} a Google Drive: {error}"
+        ) from error
     return uploaded
+
+
+def upload_public_csvs(config: dict, unlinked: bool) -> list[str]:
+    folder_id = _validated_drive_folder_id(config)
+    _, files_by_table = public_csv_files(config, unlinked)
+    files = [path for table, _ in TABLES for path in files_by_table[table]]
+    return _upload_files_to_drive(folder_id, files, "text/csv", "los CSV públicos")
+
+
+def upload_workbook_to_drive(config: dict) -> list[str]:
+    folder_id = _validated_drive_folder_id(config)
+    workbook = configured_public_directory(config) / OUTPUT_NAME
+    if not workbook.is_file():
+        raise FileNotFoundError(f"No existe el Excel unificado: {workbook}")
+    return _upload_files_to_drive(
+        folder_id,
+        [workbook],
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "el Excel unificado",
+    )
+
+
+def deployment_package_path() -> Path:
+    root = Path(__file__).resolve().parent
+    return root / "distribucion_local" / DEPLOYMENT_PACKAGE_NAME
+
+
+def create_deployment_package() -> Path:
+    root = Path(__file__).resolve().parent
+    output_path = deployment_package_path()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f"{output_path.stem}.",
+        suffix=".zip",
+        dir=output_path.parent,
+    )
+    os.close(descriptor)
+    temporary_path = Path(temporary_name)
+    try:
+        with zipfile.ZipFile(
+            temporary_path,
+            mode="w",
+            compression=zipfile.ZIP_DEFLATED,
+        ) as package:
+            for relative_name in DEPLOYMENT_FILES:
+                source_path = root / relative_name
+                if not source_path.is_file():
+                    raise FileNotFoundError(
+                        f"Falta un archivo necesario para el paquete: {source_path}"
+                    )
+                archive_name = (
+                    Path("censo_local")
+                    .joinpath(*Path(relative_name).parts)
+                    .as_posix()
+                )
+                package.write(source_path, arcname=archive_name)
+        os.replace(temporary_path, output_path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+    return output_path
 
 
 def configured_public_directory(config: dict) -> Path:

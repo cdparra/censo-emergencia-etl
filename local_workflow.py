@@ -16,11 +16,15 @@ import requests
 from proteccion_datos import cargar_configuracion
 from supervision_data import cargar_registros_supervision, filtrar_registros, lista_albergues
 from workflow_integrations import (
+    DEPLOYMENT_PACKAGE_NAME,
     OUTPUT_NAME as POWER_QUERY_OUTPUT_NAME,
     WorkflowIntegrationError,
     configured_public_directory,
+    create_deployment_package,
     create_power_query_workbook,
+    deployment_package_path,
     upload_public_csvs,
+    upload_workbook_to_drive,
 )
 
 
@@ -44,7 +48,13 @@ STATE = {
     "message": "Listo para ejecutar el flujo local.",
     "started_at": None,
     "finished_at": None,
-    "steps": {"etl": "pending", "drive": "pending", "workbook": "pending"},
+    "steps": {
+        "etl": "pending",
+        "drive": "pending",
+        "workbook": "pending",
+        "workbook_drive": "pending",
+        "package": "pending",
+    },
     "public_mode": None,
 }
 
@@ -138,6 +148,8 @@ def run_action(action: str, options: dict):
         "etl": "Descarga y cifrado de datos",
         "drive": "Copia de datos públicos a Google Drive",
         "workbook": "Consolidación en Excel con Power Query",
+        "workbook_drive": "Copia del Excel unificado a Google Drive",
+        "package": "Paquete de despliegue local",
     }
     try:
         config = load_config()
@@ -151,7 +163,13 @@ def run_action(action: str, options: dict):
             mode = "desvinculados" if options["unlinked"] else "vinculados"
             with STATE_LOCK:
                 steps = dict(STATE["steps"])
-                steps.update(etl="done", drive="pending", workbook="pending")
+                steps.update(
+                    etl="done",
+                    drive="pending",
+                    workbook="pending",
+                    workbook_drive="pending",
+                    package="pending",
+                )
                 STATE.update(
                     steps=steps,
                     public_mode=mode,
@@ -167,9 +185,15 @@ def run_action(action: str, options: dict):
         if action == "drive":
             uploaded = upload_public_csvs(config, unlinked)
             message = f"Se copiaron {len(uploaded)} CSV públicos a la carpeta configurada en Google Drive."
-        else:
+        elif action == "workbook":
             output_path = create_power_query_workbook(config, unlinked)
             message = f"Excel con consultas Power Query creado: {output_path.name}."
+        elif action == "workbook_drive":
+            uploaded = upload_workbook_to_drive(config)
+            message = f"Excel unificado copiado a Google Drive: {', '.join(uploaded)}."
+        else:
+            output_path = create_deployment_package()
+            message = f"Paquete local generado: {output_path.name}."
 
         with STATE_LOCK:
             steps = dict(STATE["steps"])
@@ -270,6 +294,22 @@ class WorkflowHandler(BaseHTTPRequestHandler):
                 content,
                 {"Content-Disposition": f'attachment; filename="{POWER_QUERY_OUTPUT_NAME}"'},
             )
+        elif route == "/api/deployment-package":
+            status = public_status()
+            if status["steps"]["package"] != "done":
+                self.send_json(409, {"error": "El paquete de despliegue todavía no fue generado."})
+                return
+            try:
+                content = deployment_package_path().read_bytes()
+            except OSError as error:
+                self.send_json(404, {"error": f"No se encontró el paquete de despliegue: {error}"})
+                return
+            self.send_bytes(
+                200,
+                "application/zip",
+                content,
+                {"Content-Disposition": f'attachment; filename="{DEPLOYMENT_PACKAGE_NAME}"'},
+            )
         elif route == "/api/status":
             self.send_json(200, public_status())
         else:
@@ -345,6 +385,8 @@ class WorkflowHandler(BaseHTTPRequestHandler):
             "/api/run-etl": "etl",
             "/api/upload-drive": "drive",
             "/api/create-workbook": "workbook",
+            "/api/upload-workbook": "workbook_drive",
+            "/api/create-deployment-package": "package",
         }
         action = routes.get(route)
         if action is None:
@@ -381,21 +423,33 @@ class WorkflowHandler(BaseHTTPRequestHandler):
                     {"error": "El Excel unificado ya existe y debe confirmarse su reemplazo."},
                 )
                 return
-        else:
+        elif action in {"drive", "workbook_drive"}:
             if set(payload) != {"unlinked"} or not isinstance(payload["unlinked"], bool):
                 self.send_json(400, {"error": "La opción de desvinculación debe ser booleana."})
                 return
             options = {"unlinked": payload["unlinked"]}
+        elif action == "package":
+            if payload:
+                self.send_json(400, {"error": "El paquete no admite opciones."})
+                return
+            options = {}
+        else:
+            self.send_json(404, {"error": "Recurso no encontrado."})
+            return
 
         with STATE_LOCK:
-            if action != "etl" and STATE["steps"]["etl"] != "done":
-                self.send_json(409, {"error": "Primero completa el paso de descarga y cifrado."})
-                return
-            if action == "workbook" and STATE["steps"]["drive"] != "done":
-                self.send_json(409, {"error": "Primero completa la copia de CSV públicos a Drive."})
+            prerequisites = {
+                "drive": ("etl", "Primero completa el paso de descarga y cifrado."),
+                "workbook": ("drive", "Primero completa la copia de CSV públicos a Drive."),
+                "workbook_drive": ("workbook", "Primero crea el Excel unificado."),
+                "package": ("workbook_drive", "Primero copia el Excel unificado a Drive."),
+            }
+            prerequisite = prerequisites.get(action)
+            if prerequisite and STATE["steps"][prerequisite[0]] != "done":
+                self.send_json(409, {"error": prerequisite[1]})
                 return
             if (
-                action != "etl"
+                action in {"drive", "workbook", "workbook_drive"}
                 and STATE["public_mode"] != (
                     "desvinculados" if options["unlinked"] else "vinculados"
                 )
@@ -411,7 +465,12 @@ class WorkflowHandler(BaseHTTPRequestHandler):
             steps = dict(STATE["steps"])
             steps[action] = "running"
             if action == "etl":
-                steps.update(drive="pending", workbook="pending")
+                steps.update(
+                    drive="pending",
+                    workbook="pending",
+                    workbook_drive="pending",
+                    package="pending",
+                )
             STATE.update(
                 steps=steps,
                 running=True,

@@ -39,7 +39,13 @@ class LocalWorkflowServerTests(unittest.TestCase):
             message="Listo para ejecutar el flujo local.",
             started_at=None,
             finished_at=None,
-            steps={"etl": "pending", "drive": "pending", "workbook": "pending"},
+            steps={
+                "etl": "pending",
+                "drive": "pending",
+                "workbook": "pending",
+                "workbook_drive": "pending",
+                "package": "pending",
+            },
             public_mode=None,
         )
 
@@ -86,6 +92,8 @@ class LocalWorkflowServerTests(unittest.TestCase):
         self.assertIn(b"Desvincular los identificadores p", workflow_page)
         self.assertIn(b"Copiar CSV p", workflow_page)
         self.assertIn(b"Power Query", workflow_page)
+        self.assertIn(b"Copiar Excel a Drive", workflow_page)
+        self.assertIn(b"Generar ZIP de despliegue", workflow_page)
         self.assertEqual(dashboard_status, 200)
         self.assertIn(b"leaflet@1.9.4", dashboard_page)
         self.assertEqual(supervision_status, 200)
@@ -185,9 +193,16 @@ class LocalWorkflowServerTests(unittest.TestCase):
             "/api/create-workbook",
             {"unlinked": True, "confirmOverwrite": True},
         )
+        workbook_drive_status, _ = self.request(
+            "/api/upload-workbook",
+            {"unlinked": True},
+        )
+        package_status, _ = self.request("/api/create-deployment-package", {})
 
         self.assertEqual(drive_status, 409)
         self.assertEqual(workbook_status, 409)
+        self.assertEqual(workbook_drive_status, 409)
+        self.assertEqual(package_status, 409)
         self.assertFalse(local_workflow.public_status()["running"])
 
     def test_requires_drive_upload_before_workbook_creation(self):
@@ -202,6 +217,60 @@ class LocalWorkflowServerTests(unittest.TestCase):
 
         self.assertEqual(status, 409)
         self.assertIn("copia de CSV públicos", json.loads(body)["error"])
+
+    def test_requires_workbook_before_uploading_it_to_drive(self):
+        local_workflow.update_state(
+            steps={
+                "etl": "done",
+                "drive": "done",
+                "workbook": "pending",
+                "workbook_drive": "pending",
+                "package": "pending",
+            },
+            public_mode="desvinculados",
+        )
+        status, body = self.request("/api/upload-workbook", {"unlinked": True})
+
+        self.assertEqual(status, 409)
+        self.assertIn("crea el Excel unificado", json.loads(body)["error"])
+
+    def test_requires_drive_workbook_copy_before_package_creation(self):
+        local_workflow.update_state(
+            steps={
+                "etl": "done",
+                "drive": "done",
+                "workbook": "done",
+                "workbook_drive": "pending",
+                "package": "pending",
+            },
+            public_mode="desvinculados",
+        )
+        status, body = self.request("/api/create-deployment-package", {})
+
+        self.assertEqual(status, 409)
+        self.assertIn("copia el Excel unificado", json.loads(body)["error"])
+
+    def test_deployment_package_action_starts_after_workbook_copy(self):
+        called = threading.Event()
+        local_workflow.update_state(
+            steps={
+                "etl": "done",
+                "drive": "done",
+                "workbook": "done",
+                "workbook_drive": "done",
+                "package": "pending",
+            },
+            public_mode="desvinculados",
+        )
+
+        with patch("local_workflow.run_action", side_effect=lambda *args: called.set()) as action:
+            status, body = self.request("/api/create-deployment-package", {})
+            self.assertTrue(called.wait(timeout=2))
+
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body)["message"], "Operación local iniciada.")
+        action.assert_called_once_with("package", {})
+        self.assertEqual(local_workflow.public_status()["steps"]["package"], "running")
 
     def test_requires_downstream_actions_to_use_the_etl_linkage_mode(self):
         local_workflow.update_state(
@@ -236,7 +305,13 @@ class LocalWorkflowServerTests(unittest.TestCase):
 
     def test_serves_generated_workbook_only_after_workbook_step(self):
         local_workflow.update_state(
-            steps={"etl": "done", "drive": "done", "workbook": "done"},
+            steps={
+                "etl": "done",
+                "drive": "done",
+                "workbook": "done",
+                "workbook_drive": "done",
+                "package": "done",
+            },
             public_mode="desvinculados",
         )
 
@@ -244,6 +319,27 @@ class LocalWorkflowServerTests(unittest.TestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(content, b"existing workbook")
+
+    def test_serves_deployment_package_only_after_package_step(self):
+        package_path = self.output_dir / "deployment.zip"
+        package_path.write_bytes(b"deployment package")
+        with patch("local_workflow.deployment_package_path", return_value=package_path):
+            pending_status, _ = self.request("/api/deployment-package")
+            local_workflow.update_state(
+                steps={
+                    "etl": "done",
+                    "drive": "done",
+                    "workbook": "done",
+                    "workbook_drive": "done",
+                    "package": "done",
+                },
+                public_mode="desvinculados",
+            )
+            package_status, content = self.request("/api/deployment-package")
+
+        self.assertEqual(pending_status, 409)
+        self.assertEqual(package_status, 200)
+        self.assertEqual(content, b"deployment package")
 
 
 if __name__ == "__main__":

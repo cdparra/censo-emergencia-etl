@@ -58,7 +58,7 @@ otros atributos de los datos.
 
 ## Flujo local paso a paso
 
-Ejecute `iniciar_flujo_local.bat` y use la página local para realizar las cuatro operaciones:
+Ejecute `iniciar_flujo_local.bat` y use la página local para realizar las operaciones en orden:
 
 1. **Descarga y cifrado** ejecuta el ETL de Kobo. Los CSV personales se guardan cifrados. El checkbox
    controla si los identificadores públicos quedan desvinculados; por defecto está activado.
@@ -76,7 +76,14 @@ Ejecute `iniciar_flujo_local.bat` y use la página local para realizar las cuatr
    del proyecto (`python -m pip install -r requirements.txt`). Las consultas se actualizan desde
    los CSV de la carpeta local del ETL; no requieren una URL pública de Drive. Si el libro existe,
    se pide confirmación antes de reemplazarlo.
-4. **Dashboard** abre la página local y carga el libro generado. También se puede abrir
+4. **Copia del Excel a Google Drive** actualiza `censo_datos_publicos_unificados.xlsx` en la misma
+   carpeta de Drive usada para los CSV.
+5. **Paquete de despliegue** genera un ZIP de la aplicación con el código, las interfaces, las
+   dependencias y `settings.json.sample`. No incluye CSV/Excel del censo, `settings.json`, archivos
+   OAuth, tokens ni datos restringidos. En otra computadora, instala Python y los requisitos, copia
+   `settings.json.sample` a `settings.json`, configura sus credenciales locales y ejecuta
+   `iniciar_flujo_local.bat`.
+6. **Dashboard** abre la página local y carga el libro generado. También se puede abrir
    `dashboard/dashboard.html` directamente y seleccionar los datos manualmente.
 
 El servicio solo escucha en `127.0.0.1`. En modo vinculado, la página advierte antes de enviar CSV a
@@ -206,15 +213,12 @@ para el análisis relacional. Esto elimina vínculos directos por clave, pero no
 revisión de riesgo de reidentificación por atributos o combinaciones de datos antes de compartir
 el libro.
 
-## Ejecutar el flujo desde una interfaz web local
+## Paquete de despliegue local
 
-En Windows, inicie `iniciar_flujo_local.bat`. Abre una interfaz en el navegador y un servicio
-ligado exclusivamente a `127.0.0.1`; mantenga abierta su ventana de terminal. El botón de flujo
-completo ejecuta el ETL configurado en `settings.json` y, si termina correctamente, combina los
-CSV anonimizados en `censo_datos_publicos_unificados.xlsx`. El Excel existente solo se reemplaza
-después de confirmarlo en el navegador.
-
-Este flujo usa `combinar_bases_publicas.py` para crear el libro; no ejecuta Power Query, que
-requiere Excel Desktop. El servicio solo ofrece las páginas locales y acciones predefinidas, no
-acepta comandos ni rutas desde el navegador. El dashboard separado puede seguir abriéndose
-directamente como archivo local.
+El botón **Generar ZIP de despliegue** crea `distribucion_local/censo_local_despliegue.zip`.
+El paquete contiene solo los archivos de aplicación incluidos en la lista de despliegue; no incluye
+datos generados ni credenciales locales. Descárgalo desde la interfaz, extráelo en otra computadora
+Windows, configura `settings.json` a partir de `settings.json.sample` y guarda allí las credenciales
+OAuth de esa computadora. Instala Python, Microsoft Excel de escritorio (para crear/refrescar el
+libro) y las dependencias con `py -3 -m pip install -r requirements.txt`, y luego inicia
+`iniciar_flujo_local.bat`.

@@ -122,9 +122,34 @@
         <button id="createWorkbook" type="button" disabled>Crear o actualizar Excel</button>
       </section>
 
-      <section id="step-dashboard" class="step" data-state="pending">
+      <section id="step-workbook-drive" class="step" data-state="pending">
         <div class="step-heading">
           <span class="number">4</span>
+          <div>
+            <h2>Copia del Excel unificado a Google Drive</h2>
+            <p>Copia o actualiza el Excel en la misma carpeta de Drive configurada para los CSV públicos.</p>
+          </div>
+          <span class="step-state">Pendiente</span>
+        </div>
+        <button id="uploadWorkbookDrive" type="button" disabled>Copiar Excel a Drive</button>
+      </section>
+
+      <section id="step-package" class="step" data-state="pending">
+        <div class="step-heading">
+          <span class="number">5</span>
+          <div>
+            <h2>Paquete para desplegar en otra computadora</h2>
+            <p>Genera un ZIP con la aplicación, dependencias y plantilla de configuración. No incluye datos del censo, secretos ni credenciales.</p>
+          </div>
+          <span class="step-state">Pendiente</span>
+        </div>
+        <button id="createPackage" type="button" disabled>Generar ZIP de despliegue</button>
+        <a id="downloadPackage" class="button secondary" href="/api/deployment-package" hidden>Descargar ZIP</a>
+      </section>
+
+      <section id="step-dashboard" class="step" data-state="pending">
+        <div class="step-heading">
+          <span class="number">6</span>
           <div>
             <h2>Apertura del dashboard</h2>
             <p>Abre el dashboard y carga el Excel generado para visualizar los datos.</p>
@@ -145,15 +170,20 @@
     const buttons = {
       etl: document.getElementById("runEtl"),
       drive: document.getElementById("uploadDrive"),
-      workbook: document.getElementById("createWorkbook")
+      workbook: document.getElementById("createWorkbook"),
+      workbook_drive: document.getElementById("uploadWorkbookDrive"),
+      package: document.getElementById("createPackage")
     };
     const stepElements = {
       etl: document.getElementById("step-etl"),
       drive: document.getElementById("step-drive"),
       workbook: document.getElementById("step-workbook"),
+      workbook_drive: document.getElementById("step-workbook-drive"),
+      package: document.getElementById("step-package"),
       dashboard: document.getElementById("step-dashboard")
     };
     const dashboardLink = document.getElementById("openDashboard");
+    const packageDownload = document.getElementById("downloadPackage");
     let serverState = null;
     let restoredMode = false;
 
@@ -174,15 +204,19 @@
       }
       for (const [step, button] of Object.entries(buttons)) {
         const selectedMode = unlinkCheckbox.checked ? "desvinculados" : "vinculados";
-        const modeMismatch = state.public_mode && state.public_mode !== selectedMode;
+        const usesEtlMode = ["drive", "workbook", "workbook_drive"].includes(step);
+        const modeMismatch = usesEtlMode && state.public_mode && state.public_mode !== selectedMode;
         const previousStepIncomplete =
           (step === "drive" && state.steps.etl !== "done") ||
-          (step === "workbook" && state.steps.drive !== "done");
+          (step === "workbook" && state.steps.drive !== "done") ||
+          (step === "workbook_drive" && state.steps.workbook !== "done") ||
+          (step === "package" && state.steps.workbook_drive !== "done");
         button.disabled = state.running || modeMismatch || previousStepIncomplete;
       }
-      const dashboardReady = state.steps.workbook === "done";
+      const dashboardReady = state.steps.package === "done";
       dashboardLink.setAttribute("aria-disabled", String(!dashboardReady));
       dashboardLink.tabIndex = dashboardReady ? 0 : -1;
+      packageDownload.hidden = state.steps.package !== "done";
     }
 
     async function refreshStatus() {
@@ -226,6 +260,30 @@
       buttons.etl.disabled = true;
       try {
         await postAction("/api/run-etl", { unlinked: unlinkCheckbox.checked });
+      } catch (error) {
+        statusBox.dataset.stage = "error";
+        statusBox.textContent = error.message;
+        await refreshStatus();
+      }
+    });
+
+    buttons.workbook_drive.addEventListener("click", async () => {
+      buttons.workbook_drive.disabled = true;
+      try {
+        await postAction("/api/upload-workbook", {
+          unlinked: serverState.public_mode === "desvinculados"
+        });
+      } catch (error) {
+        statusBox.dataset.stage = "error";
+        statusBox.textContent = error.message;
+        await refreshStatus();
+      }
+    });
+
+    buttons.package.addEventListener("click", async () => {
+      buttons.package.disabled = true;
+      try {
+        await postAction("/api/create-deployment-package", {});
       } catch (error) {
         statusBox.dataset.stage = "error";
         statusBox.textContent = error.message;

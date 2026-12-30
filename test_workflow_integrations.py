@@ -88,6 +88,18 @@ class WorkflowIntegrationTests(unittest.TestCase):
             ["hogares.csv", "familias.csv", "personas.csv"],
         )
 
+    def test_selects_consolidated_linked_csvs_over_legacy_numbered_files(self):
+        for table in ("hogares", "familias", "personas"):
+            (self.public_dir / f"{table}_01.csv").write_text("id\n2\n", encoding="utf-8")
+
+        source, by_table = public_csv_files(self.config, unlinked=False)
+
+        self.assertEqual(source, self.public_dir)
+        self.assertEqual(
+            [path.name for paths in by_table.values() for path in paths],
+            ["hogares.csv", "familias.csv", "personas.csv"],
+        )
+
     def test_power_query_reads_consolidated_or_numbered_csvs_from_local_folder(self):
         formula = build_power_query_formula(self.unlinked_dir, "hogares", "hogares")
 

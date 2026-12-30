@@ -197,10 +197,16 @@ class EtlConfigurationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "asset_overrides"):
                 etl_censo.cargar_esquemas(path, 1)
 
-    def test_main_downloads_each_asset_and_writes_numbered_outputs(self):
+    def test_main_downloads_each_asset_and_consolidates_public_outputs(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            settings_path, data_path, _ = crear_configuracion_prueba(directory)
+            settings_path, data_path, settings = crear_configuracion_prueba(directory)
+            pii_dir = directory / "pii"
+            pii_dir.mkdir()
+            for base in ("hogares", "familias", "personas"):
+                for position in ("01", "02"):
+                    (pii_dir / f"{base}_{position}_pii.csv.enc").write_bytes(b"legacy")
+            (pii_dir / "otro_pii.csv.enc").write_bytes(b"preserved")
 
             def fake_get(url, headers, timeout):
                 self.assertTrue(headers["Authorization"].startswith("Token "))
@@ -225,21 +231,74 @@ class EtlConfigurationTests(unittest.TestCase):
 
             self.assertEqual(status, 0)
             self.assertEqual(request.call_count, 2)
+            self.assertEqual(
+                sorted(path.name for path in pii_dir.glob("*.csv.enc")),
+                [
+                    "familias_pii.csv.enc",
+                    "hogares_pii.csv.enc",
+                    "otro_pii.csv.enc",
+                    "personas_pii.csv.enc",
+                ],
+            )
             for base in ("hogares", "familias", "personas"):
-                for position in ("01", "02"):
-                    self.assertTrue(
-                        (directory / "pii" / f"{base}_{position}_pii.csv.enc").is_file()
-                    )
-                    self.assertTrue(
-                        (directory / "public" / f"{base}_{position}.csv").is_file()
-                    )
+                self.assertTrue((directory / "public" / f"{base}.csv").is_file())
 
-            with (directory / "public" / "hogares_02.csv").open(
+            fernet = obtener_fernet(settings["encryption_key"], settings["secret_salt"])
+            encrypted_households = (pii_dir / "hogares_pii.csv.enc").read_bytes()
+            private_households = list(
+                csv.DictReader(
+                    io.StringIO(fernet.decrypt(encrypted_households).decode("utf-8-sig"))
+                )
+            )
+            encrypted_families = (pii_dir / "familias_pii.csv.enc").read_bytes()
+            private_families = list(
+                csv.DictReader(
+                    io.StringIO(fernet.decrypt(encrypted_families).decode("utf-8-sig"))
+                )
+            )
+            encrypted_people = (pii_dir / "personas_pii.csv.enc").read_bytes()
+            private_people = list(
+                csv.DictReader(
+                    io.StringIO(fernet.decrypt(encrypted_people).decode("utf-8-sig"))
+                )
+            )
+            self.assertEqual(len(private_households), 2)
+            self.assertEqual(
+                {row["private_name"] for row in private_households},
+                {"encuestador form-uno", "encuestador form-dos"},
+            )
+            self.assertEqual(len(private_families), 2)
+            self.assertEqual(len(private_people), 2)
+
+            self.assertEqual(
+                sorted(path.name for path in (directory / "public").glob("*.csv")),
+                ["familias.csv", "hogares.csv", "personas.csv"],
+            )
+            with (directory / "public" / "hogares.csv").open(
                 encoding="utf-8-sig",
                 newline="",
             ) as file:
-                household = next(csv.DictReader(file))
-            self.assertEqual(household["site_name"], "albergue form-dos")
+                households = list(csv.DictReader(file))
+            with (directory / "public" / "familias.csv").open(
+                encoding="utf-8-sig",
+                newline="",
+            ) as file:
+                families = list(csv.DictReader(file))
+            with (directory / "public" / "personas.csv").open(
+                encoding="utf-8-sig",
+                newline="",
+            ) as file:
+                people = list(csv.DictReader(file))
+            self.assertEqual({row["site_name"] for row in households}, {
+                "albergue form-uno",
+                "albergue form-dos",
+            })
+            self.assertEqual(len(families), 2)
+            self.assertEqual(len(people), 2)
+            household_keys = {row["hh_key"] for row in households}
+            family_keys = {row["fam_key"] for row in families}
+            self.assertTrue(all(row["hh_key"] in household_keys for row in families))
+            self.assertTrue(all(row["fam_key"] in family_keys for row in people))
 
     def test_empty_asset_still_writes_configured_headers(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -258,14 +317,14 @@ class EtlConfigurationTests(unittest.TestCase):
                 )
 
             self.assertEqual(status, 0)
-            with (directory / "public" / "hogares_01.csv").open(
+            with (directory / "public" / "hogares.csv").open(
                 encoding="utf-8-sig",
                 newline="",
             ) as file:
                 self.assertEqual(next(csv.reader(file)), ["hh_key", "site_name", "family_total"])
 
             fernet = obtener_fernet(settings["encryption_key"], settings["secret_salt"])
-            encrypted = (directory / "pii" / "hogares_01_pii.csv.enc").read_bytes()
+            encrypted = (directory / "pii" / "hogares_pii.csv.enc").read_bytes()
             private_csv = fernet.decrypt(encrypted).decode("utf-8-sig")
             self.assertEqual(
                 next(csv.reader(io.StringIO(private_csv))),
@@ -324,10 +383,13 @@ class EtlConfigurationTests(unittest.TestCase):
             self.assertTrue(all(row["hh_key"] in household_keys for row in families))
             self.assertTrue(all(row["fam_key"] in family_keys for row in people))
             fernet = obtener_fernet(settings["encryption_key"], settings["secret_salt"])
-            encrypted = (directory / "pii" / "hogares_01_pii.csv.enc").read_bytes()
+            encrypted = (directory / "pii" / "hogares_pii.csv.enc").read_bytes()
             private_csv = fernet.decrypt(encrypted).decode("utf-8-sig")
-            private_household = next(csv.DictReader(io.StringIO(private_csv)))
-            self.assertNotIn(private_household["hh_key"], household_keys)
+            private_households = list(csv.DictReader(io.StringIO(private_csv)))
+            self.assertEqual(len(private_households), 2)
+            self.assertTrue(
+                all(row["hh_key"] not in household_keys for row in private_households)
+            )
 
 
 if __name__ == "__main__":

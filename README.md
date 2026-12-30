@@ -32,10 +32,10 @@ de campo permiten configurar campos alternativos, el registro de origen (`househ
 como referencia.
 
 El ETL acepta `--settings` y `--data-config` para seleccionar archivos de configuración alternativos.
-En modo normal, los CSV públicos y PII cifrados se escriben por formulario con sufijos correlativos;
-por ejemplo, `hogares_01.csv`, `hogares_02.csv` y sus equivalentes de familias y personas. En modo
-desvinculado, se combinan todos los formularios en el conjunto independiente de tres CSV descrito
-a continuación.
+Los CSV públicos se consolidan entre todos los formularios en tres archivos (`hogares.csv`,
+`familias.csv` y `personas.csv`). Los archivos PII también se consolidan y cifran en
+`hogares_pii.csv.enc`, `familias_pii.csv.enc` y `personas_pii.csv.enc`. Al completar una ejecución,
+el ETL elimina los archivos PII numerados anteriores que coincidan con los nombres configurados.
 
 ## Generar claves públicas desvinculadas
 
@@ -46,10 +46,9 @@ familias y personas entre sus tablas; el mapeo se mantiene solo en memoria duran
 y nunca se guarda. Cada nueva ejecución genera claves diferentes. Sin esta opción, se conserva
 el comportamiento anterior con las claves HMAC.
 
-Para no mezclar esos archivos con CSV anteriores, este modo escribe un conjunto nuevo de tres
-archivos (`hogares.csv`, `familias.csv`, `personas.csv`) en `dir_zona2_anon/desvinculados`.
-Los archivos de la carpeta pública original quedan intactos; para compartir o configurar Power
-Query en este modo, use solamente esa subcarpeta.
+Este modo escribe un conjunto de tres archivos (`hogares.csv`, `familias.csv`, `personas.csv`) en
+`dir_zona2_anon/desvinculados`. Los archivos de la carpeta pública original quedan intactos; para
+compartir o configurar Power Query en este modo, use solamente esa subcarpeta.
 
 En el flujo local, la opción **Desvincular los identificadores públicos** está activada por defecto.
 Al desactivarla, los CSV públicos conservan las claves vinculadas a la zona restringida. Esto evita

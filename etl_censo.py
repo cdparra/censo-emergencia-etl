@@ -546,10 +546,11 @@ def main(argv: list[str] | None = None) -> int:
         dir_publica_salida.mkdir(parents=True, exist_ok=True)
         fernet = obtener_fernet(clave_cifrado, salt)
         llaves_publicas = LlavesPublicas(desvincular=args.desvincular_publicos)
+        privados_consolidados = {tabla: [] for tabla in ("hh_pii", "fam_pii", "per_pii")}
         publicos_consolidados = {tabla: [] for tabla in ("hh_anon", "fam_anon", "per_anon")}
         totales = {"hh_anon": 0, "fam_anon": 0, "per_anon": 0}
 
-        for indice, (asset_uid, esquema) in enumerate(zip(assets, esquemas), start=1):
+        for asset_uid, esquema in zip(assets, esquemas):
             envios = descargar_todos_los_envios(servidor, asset_uid, token)
             namespace = asset_uid if len(assets) > 1 else ""
             salidas = transformar_envios(
@@ -564,51 +565,53 @@ def main(argv: list[str] | None = None) -> int:
             totales["fam_anon"] += len(salidas["fam_anon"])
             totales["per_anon"] += len(salidas["per_anon"])
 
-            for tipo, tabla in (
-                ("hh_pii", "hogares"),
-                ("fam_pii", "familias"),
-                ("per_pii", "personas"),
-            ):
-                archivo = dir_pii / f"{nombres_base[tabla]}_{indice:02d}_pii.csv.enc"
-                guardar_csv_encriptado(
-                    dataframe_de_salida(salidas[tipo], tipo, esquema, modo_edad),
-                    archivo,
-                    fernet,
-                )
+            for tipo in privados_consolidados:
+                privados_consolidados[tipo].extend(salidas[tipo])
+            for tipo in publicos_consolidados:
+                publicos_consolidados[tipo].extend(salidas[tipo])
 
-            if args.desvincular_publicos:
-                for tipo in publicos_consolidados:
-                    publicos_consolidados[tipo].extend(salidas[tipo])
-            else:
-                for tipo, tabla in (
-                    ("hh_anon", "hogares"),
-                    ("fam_anon", "familias"),
-                    ("per_anon", "personas"),
-                ):
-                    archivo = dir_publica_salida / f"{nombres_base[tabla]}_{indice:02d}.csv"
-                    dataframe_de_salida(salidas[tipo], tipo, esquema, modo_edad).to_csv(
-                        archivo,
-                        index=False,
-                        encoding="utf-8-sig",
-                    )
-
-        if args.desvincular_publicos:
-            for tipo, tabla in (
-                ("hh_anon", "hogares"),
-                ("fam_anon", "familias"),
-                ("per_anon", "personas"),
-            ):
-                archivo = dir_publica_salida / f"{nombres_base[tabla]}.csv"
+        for tipo, tabla in (
+            ("hh_pii", "hogares"),
+            ("fam_pii", "familias"),
+            ("per_pii", "personas"),
+        ):
+            archivo = dir_pii / f"{nombres_base[tabla]}_pii.csv.enc"
+            guardar_csv_encriptado(
                 dataframe_de_salida(
-                    publicos_consolidados[tipo],
+                    privados_consolidados[tipo],
                     tipo,
                     esquemas[0],
                     modo_edad,
-                ).to_csv(
-                    archivo,
-                    index=False,
-                    encoding="utf-8-sig",
-                )
+                ),
+                archivo,
+                fernet,
+            )
+
+        for tipo, tabla in (
+            ("hh_anon", "hogares"),
+            ("fam_anon", "familias"),
+            ("per_anon", "personas"),
+        ):
+            archivo = dir_publica_salida / f"{nombres_base[tabla]}.csv"
+            dataframe_de_salida(
+                publicos_consolidados[tipo],
+                tipo,
+                esquemas[0],
+                modo_edad,
+            ).to_csv(
+                archivo,
+                index=False,
+                encoding="utf-8-sig",
+            )
+
+        for tabla in ("hogares", "familias", "personas"):
+            patron_legacy = re.compile(
+                rf"{re.escape(nombres_base[tabla])}_\d+_pii\.csv\.enc",
+                re.IGNORECASE,
+            )
+            for archivo in dir_pii.iterdir():
+                if archivo.is_file() and patron_legacy.fullmatch(archivo.name):
+                    archivo.unlink()
 
         print(
             "ETL finalizado: "

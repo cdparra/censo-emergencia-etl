@@ -83,5 +83,10 @@
   "Costanera Sur Primera rotonda": "vinas_cue",
   "Costanera Sur primera rotonda": "vinas_cue",
   "Costado del centro concepcionero / Delgadillo": "centro_concepcionero",
-  "Plaza de Armas": "costado_del_cabildo"
+  "Plaza de Armas": "costado_del_cabildo",
+  "Al costado centro 10": "costado_del_centro_municipal_10",
+  "Costado centro 10": "costado_del_centro_municipal_10",
+  "Costado cerro lambare": "costado_del_centro_municipal_10",
+  "Al costado de centro 10": "costado_del_centro_municipal_10",
+  "Costado Centro 10": "costado_del_centro_municipal_10"
 }

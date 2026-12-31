@@ -1,8 +1,10 @@
 import csv
+import json
 import os
 import re
 import tempfile
 import unicodedata
+import warnings
 from datetime import date
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from workflow_integrations import configured_public_directory, public_csv_files
 
 
 OUTPUT_NAME = "reporte_nna.xlsx"
+SHELTER_DATA_DIRECTORY = Path(__file__).resolve().parent
 
 PERSON_COLUMNS = {
     "fam_key",
@@ -37,7 +40,11 @@ FAMILY_COLUMNS = {
 HOUSEHOLD_COLUMNS = {"hh_key", "albergue"}
 
 NNA_HEADERS = [
-    "Albergue",
+    "name",
+    "label",
+    "Latitud",
+    "Longitud",
+    "Mapa",
     "NNA (0-17)",
     "Niñas",
     "Niños",
@@ -59,7 +66,11 @@ NNA_HEADERS = [
 ]
 
 FAMILY_HEADERS = [
-    "Albergue",
+    "name",
+    "label",
+    "Latitud",
+    "Longitud",
+    "Mapa",
     "Familias con NNA",
     "Con menores de 5",
     "Con embarazada",
@@ -194,6 +205,104 @@ def _shelter_name(household: dict | None) -> str:
         if shelter:
             return shelter
     return "Sin albergue identificado"
+
+
+def _read_shelter_catalog() -> tuple[dict[str, dict], dict[str, str]]:
+    official_path = next(
+        (
+            SHELTER_DATA_DIRECTORY / filename
+            for filename in ("refugios_unificado.json", "refugios_unificados.json")
+            if (SHELTER_DATA_DIRECTORY / filename).is_file()
+        ),
+        None,
+    )
+    if official_path is None:
+        raise FileNotFoundError(
+            "No se encontró refugios_unificado.json ni refugios_unificados.json."
+        )
+    aliases_path = SHELTER_DATA_DIRECTORY / "refugios_otros.json"
+    if not aliases_path.is_file():
+        raise FileNotFoundError(f"No se encontró el archivo de equivalencias: {aliases_path}")
+
+    with official_path.open("r", encoding="utf-8-sig") as source:
+        official_rows = json.load(source)
+    with aliases_path.open("r", encoding="utf-8-sig") as source:
+        alias_rows = json.load(source)
+    if not isinstance(official_rows, list) or not isinstance(alias_rows, dict):
+        raise ValueError("Los archivos de refugios tienen una estructura JSON inválida.")
+
+    catalog = {}
+    for row in official_rows:
+        if not isinstance(row, dict):
+            raise ValueError("Cada refugio oficial debe ser un objeto JSON.")
+        name = str(row.get("name_kobo", "") or "").strip()
+        label = str(row.get("label_kobo", "") or "").strip()
+        if not name or not label:
+            raise ValueError("Cada refugio oficial debe incluir name_kobo y label_kobo.")
+        key = _normalize(name)
+        if key in catalog:
+            raise ValueError(f"El nombre oficial de refugio está duplicado: {name}.")
+        catalog[key] = {
+            "name": name,
+            "label": label,
+            "lat": row.get("lat"),
+            "lon": row.get("lon"),
+            "map": str(row.get("link_asu") or row.get("link_sen") or "").strip(),
+        }
+
+    aliases = {}
+    for alias, target in alias_rows.items():
+        alias_key = _normalize(alias)
+        target_key = _normalize(target)
+        if not alias_key:
+            warnings.warn(
+                f"Se omitió una equivalencia de refugio con nombre alternativo vacío.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            continue
+        if target_key not in catalog:
+            warnings.warn(
+                f"La equivalencia del refugio '{alias}' apunta a un nombre oficial inexistente: "
+                f"'{target}'; se conservará como refugio no catalogado.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            continue
+        official_name = catalog[target_key]["name"]
+        if alias_key in aliases and aliases[alias_key] != official_name:
+            warnings.warn(
+                f"El nombre alternativo '{alias}' tiene equivalencias ambiguas y se omitió.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            continue
+        aliases[alias_key] = official_name
+    return catalog, aliases
+
+
+def _canonical_shelter_name(
+    shelter: str, catalog: dict[str, dict], aliases: dict[str, str]
+) -> str:
+    key = _normalize(shelter)
+    if key in catalog:
+        return catalog[key]["name"]
+    if key in aliases:
+        return aliases[key]
+    return shelter
+
+
+def _shelter_report_metadata(shelter: str, catalog: dict[str, dict]) -> list:
+    metadata = catalog.get(_normalize(shelter))
+    if metadata is None:
+        return [shelter, shelter, None, None, None]
+    return [
+        metadata["name"],
+        metadata["label"],
+        metadata["lat"],
+        metadata["lon"],
+        metadata["map"] or None,
+    ]
 
 
 def _read_csv(paths: list[Path], required: set[str], label: str) -> list[dict]:
@@ -421,6 +530,7 @@ def _build_workbook(
     output_path: Path,
     nna_by_shelter: dict[str, dict],
     families_by_shelter: dict[str, dict],
+    shelter_catalog: dict[str, dict],
     generated_date: str,
 ):
     from openpyxl import Workbook
@@ -508,7 +618,7 @@ def _build_workbook(
         counts = families_by_shelter[shelter]
         family_rows.append(
             [
-                shelter,
+                *_shelter_report_metadata(shelter, shelter_catalog),
                 counts["families_with_children"],
                 *[counts[key] for _, key in FAMILY_METRICS],
             ]
@@ -516,6 +626,10 @@ def _build_workbook(
     family_rows.append(
         [
             "TOTAL",
+            "",
+            None,
+            None,
+            None,
             family_total["families_with_children"],
             *[family_total[key] for _, key in FAMILY_METRICS],
         ]
@@ -539,7 +653,7 @@ def _build_workbook(
         counts = nna_by_shelter[shelter]
         nna_rows.append(
             [
-                shelter,
+                *_shelter_report_metadata(shelter, shelter_catalog),
                 counts["children"],
                 counts["girls"],
                 counts["boys"],
@@ -563,6 +677,10 @@ def _build_workbook(
     nna_rows.append(
         [
             "TOTAL",
+            "",
+            None,
+            None,
+            None,
             *[
                 nna_total[key]
                 for key in (
@@ -597,6 +715,13 @@ def _build_workbook(
     )
     _write_rows(children_by_shelter, 4, NNA_HEADERS, nna_rows)
     _style_sheet(children_by_shelter, 1, 2, 4, children_by_shelter.max_row)
+    for worksheet in (shelter_families, children_by_shelter):
+        for row in range(5, worksheet.max_row):
+            map_cell = worksheet.cell(row, 5)
+            if map_cell.value:
+                map_cell.hyperlink = map_cell.value
+                map_cell.value = "Abrir mapa"
+                map_cell.style = "Hyperlink"
 
     actions = workbook.create_sheet("Qué hacer")
     actions.cell(1, 1, "Qué hacer con la niñez y adolescencia")
@@ -687,6 +812,7 @@ def _build_workbook(
 
 
 def create_nna_report(config: dict, unlinked: bool) -> Path:
+    shelter_catalog, shelter_aliases = _read_shelter_catalog()
     _, files_by_table = public_csv_files(config, unlinked)
     households = _read_csv(
         files_by_table["hogares"], HOUSEHOLD_COLUMNS, "hogares"
@@ -734,7 +860,11 @@ def create_nna_report(config: dict, unlinked: bool) -> Path:
             _add_person(person_counts, person)
         if person_counts["children"] == 0:
             continue
-        shelter = _shelter_name(household_by_key.get(family.get("hh_key")))
+        shelter = _canonical_shelter_name(
+            _shelter_name(household_by_key.get(family.get("hh_key"))),
+            shelter_catalog,
+            shelter_aliases,
+        )
         nna_metrics = nna_by_shelter.setdefault(shelter, _person_metrics())
         for key in nna_metrics:
             nna_metrics[key] += person_counts[key]
@@ -752,5 +882,11 @@ def create_nna_report(config: dict, unlinked: bool) -> Path:
 
     generated_date = date.today().strftime("%d/%m/%Y")
     output_path = configured_public_directory(config) / OUTPUT_NAME
-    _build_workbook(output_path, nna_by_shelter, families_by_shelter, generated_date)
+    _build_workbook(
+        output_path,
+        nna_by_shelter,
+        families_by_shelter,
+        shelter_catalog,
+        generated_date,
+    )
     return output_path

@@ -86,6 +86,9 @@ Ejecute `iniciar_flujo_local.bat` y use la página local para realizar las opera
    `dashboard/dashboard.html` directamente y seleccionar los datos manualmente.
 7. **Reporte NNA** genera `reporte_nna.xlsx` con las hojas Resumen, NNA por albergue,
    Familias con NNA y Qué hacer. Incluye conteos agregados, no nombres, CI ni identificadores.
+   Los desgloses identifican cada refugio con `name` y `label` del catálogo local
+   `refugios_unificados.json` (o `refugios_unificado.json`), sus coordenadas y el enlace al mapa.
+   Los nombres alternativos de `refugios_otros.json` se suman al refugio oficial indicado.
 
 El dashboard y el reporte NNA quedan disponibles inmediatamente después de crear el Excel
 unificado, sin esperar la copia a Drive ni el paquete de despliegue. El reporte se genera desde los

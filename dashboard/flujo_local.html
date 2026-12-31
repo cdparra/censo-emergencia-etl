@@ -156,7 +156,20 @@
           </div>
           <span class="step-state">Pendiente</span>
         </div>
-        <a id="openDashboard" class="button secondary" href="/dashboard.html?loadLocal=1" target="_blank" rel="noopener noreferrer" aria-disabled="true">Abrir dashboard</a>
+        <a id="openDashboard" class="button secondary" href="/dashboard.html?loadLocal=1" target="_blank" rel="noopener noreferrer" aria-disabled="true" tabindex="-1">Abrir dashboard</a>
+      </section>
+
+      <section id="step-nna-report" class="step" data-state="pending">
+        <div class="step-heading">
+          <span class="number">7</span>
+          <div>
+            <h2>Reporte de niñez y adolescencia</h2>
+            <p>Genera un Excel con resumen y desgloses agregados por albergue, sin nombres, CI ni identificadores.</p>
+          </div>
+          <span class="step-state">Pendiente</span>
+        </div>
+        <button id="createNnaReport" type="button" disabled>Generar reporte NNA</button>
+        <a id="downloadNnaReport" class="button secondary" href="/api/nna-report" hidden>Descargar reporte NNA</a>
       </section>
     </div>
 
@@ -172,7 +185,8 @@
       drive: document.getElementById("uploadDrive"),
       workbook: document.getElementById("createWorkbook"),
       workbook_drive: document.getElementById("uploadWorkbookDrive"),
-      package: document.getElementById("createPackage")
+      package: document.getElementById("createPackage"),
+      nna_report: document.getElementById("createNnaReport")
     };
     const stepElements = {
       etl: document.getElementById("step-etl"),
@@ -180,10 +194,12 @@
       workbook: document.getElementById("step-workbook"),
       workbook_drive: document.getElementById("step-workbook-drive"),
       package: document.getElementById("step-package"),
-      dashboard: document.getElementById("step-dashboard")
+      dashboard: document.getElementById("step-dashboard"),
+      nna_report: document.getElementById("step-nna-report")
     };
     const dashboardLink = document.getElementById("openDashboard");
     const packageDownload = document.getElementById("downloadPackage");
+    const nnaReportDownload = document.getElementById("downloadNnaReport");
     let serverState = null;
     let restoredMode = false;
 
@@ -204,19 +220,21 @@
       }
       for (const [step, button] of Object.entries(buttons)) {
         const selectedMode = unlinkCheckbox.checked ? "desvinculados" : "vinculados";
-        const usesEtlMode = ["drive", "workbook", "workbook_drive"].includes(step);
+        const usesEtlMode = ["drive", "workbook", "workbook_drive", "nna_report"].includes(step);
         const modeMismatch = usesEtlMode && state.public_mode && state.public_mode !== selectedMode;
         const previousStepIncomplete =
           (step === "drive" && state.steps.etl !== "done") ||
           (step === "workbook" && state.steps.drive !== "done") ||
           (step === "workbook_drive" && state.steps.workbook !== "done") ||
-          (step === "package" && state.steps.workbook_drive !== "done");
+          (step === "package" && state.steps.workbook_drive !== "done") ||
+          (step === "nna_report" && state.steps.workbook !== "done");
         button.disabled = state.running || modeMismatch || previousStepIncomplete;
       }
-      const dashboardReady = state.steps.package === "done";
+      const dashboardReady = state.steps.workbook === "done";
       dashboardLink.setAttribute("aria-disabled", String(!dashboardReady));
       dashboardLink.tabIndex = dashboardReady ? 0 : -1;
       packageDownload.hidden = state.steps.package !== "done";
+      nnaReportDownload.hidden = state.steps.nna_report !== "done";
     }
 
     async function refreshStatus() {
@@ -230,6 +248,7 @@
         statusBox.textContent = `${error.message} Comprueba que el servicio local siga abierto.`;
         Object.values(buttons).forEach(button => { button.disabled = true; });
         dashboardLink.setAttribute("aria-disabled", "true");
+        dashboardLink.tabIndex = -1;
       }
     }
 
@@ -284,6 +303,17 @@
       buttons.package.disabled = true;
       try {
         await postAction("/api/create-deployment-package", {});
+      } catch (error) {
+        statusBox.dataset.stage = "error";
+        statusBox.textContent = error.message;
+        await refreshStatus();
+      }
+    });
+
+    buttons.nna_report.addEventListener("click", async () => {
+      buttons.nna_report.disabled = true;
+      try {
+        await postAction("/api/create-nna-report", {});
       } catch (error) {
         statusBox.dataset.stage = "error";
         statusBox.textContent = error.message;

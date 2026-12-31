@@ -45,6 +45,7 @@ class LocalWorkflowServerTests(unittest.TestCase):
                 "workbook": "pending",
                 "workbook_drive": "pending",
                 "package": "pending",
+                "nna_report": "pending",
             },
             public_mode=None,
         )
@@ -94,6 +95,8 @@ class LocalWorkflowServerTests(unittest.TestCase):
         self.assertIn(b"Power Query", workflow_page)
         self.assertIn(b"Copiar Excel a Drive", workflow_page)
         self.assertIn(b"Generar ZIP de despliegue", workflow_page)
+        self.assertIn(b"Generar reporte NNA", workflow_page)
+        self.assertIn(b"state.steps.workbook === \"done\"", workflow_page)
         self.assertEqual(dashboard_status, 200)
         self.assertIn(b"leaflet@1.9.4", dashboard_page)
         self.assertEqual(supervision_status, 200)
@@ -272,6 +275,32 @@ class LocalWorkflowServerTests(unittest.TestCase):
         action.assert_called_once_with("package", {})
         self.assertEqual(local_workflow.public_status()["steps"]["package"], "running")
 
+    def test_nna_report_action_starts_after_workbook_without_drive_copy(self):
+        called = threading.Event()
+        local_workflow.update_state(
+            steps={
+                "etl": "done",
+                "drive": "done",
+                "workbook": "done",
+                "workbook_drive": "pending",
+                "package": "pending",
+                "nna_report": "pending",
+            },
+            public_mode="desvinculados",
+        )
+
+        with patch(
+            "local_workflow.run_action",
+            side_effect=lambda *args: called.set(),
+        ) as action:
+            status, body = self.request("/api/create-nna-report", {})
+            self.assertTrue(called.wait(timeout=2))
+
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body)["message"], "Operación local iniciada.")
+        action.assert_called_once_with("nna_report", {})
+        self.assertEqual(local_workflow.public_status()["steps"]["nna_report"], "running")
+
     def test_successful_package_action_finishes_without_error(self):
         package_path = self.output_dir / "censo_local_despliegue.zip"
         local_workflow.update_state(
@@ -295,6 +324,36 @@ class LocalWorkflowServerTests(unittest.TestCase):
         create_package.assert_called_once_with()
         status = local_workflow.public_status()
         self.assertEqual(status["steps"]["package"], "done")
+        self.assertEqual(status["stage"], "done")
+        self.assertFalse(status["running"])
+
+    def test_successful_nna_report_action_finishes_without_drive_copy(self):
+        report_path = self.output_dir / local_workflow.NNA_REPORT_NAME
+        local_workflow.update_state(
+            running=True,
+            steps={
+                "etl": "done",
+                "drive": "done",
+                "workbook": "done",
+                "workbook_drive": "pending",
+                "package": "pending",
+                "nna_report": "running",
+            },
+            public_mode="desvinculados",
+        )
+
+        with patch(
+            "local_workflow.create_nna_report",
+            return_value=report_path,
+        ) as create_report:
+            local_workflow.run_action("nna_report", {})
+
+        create_report.assert_called_once_with(
+            {"dir_zona2_anon": str(self.output_dir)},
+            True,
+        )
+        status = local_workflow.public_status()
+        self.assertEqual(status["steps"]["nna_report"], "done")
         self.assertEqual(status["stage"], "done")
         self.assertFalse(status["running"])
 
@@ -366,6 +425,39 @@ class LocalWorkflowServerTests(unittest.TestCase):
         self.assertEqual(pending_status, 409)
         self.assertEqual(package_status, 200)
         self.assertEqual(content, b"deployment package")
+
+    def test_serves_nna_report_only_after_report_step(self):
+        report_path = self.output_dir / local_workflow.NNA_REPORT_NAME
+        report_path.write_bytes(b"nna report")
+        local_workflow.update_state(
+            steps={
+                "etl": "done",
+                "drive": "done",
+                "workbook": "done",
+                "workbook_drive": "pending",
+                "package": "pending",
+                "nna_report": "pending",
+            },
+            public_mode="desvinculados",
+        )
+
+        pending_status, _ = self.request("/api/nna-report")
+        local_workflow.update_state(
+            steps={
+                "etl": "done",
+                "drive": "done",
+                "workbook": "done",
+                "workbook_drive": "pending",
+                "package": "pending",
+                "nna_report": "done",
+            },
+            public_mode="desvinculados",
+        )
+        report_status, content = self.request("/api/nna-report")
+
+        self.assertEqual(pending_status, 409)
+        self.assertEqual(report_status, 200)
+        self.assertEqual(content, b"nna report")
 
 
 if __name__ == "__main__":

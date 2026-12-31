@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import requests
 
 from proteccion_datos import cargar_configuracion
+from reporte_nna import OUTPUT_NAME as NNA_REPORT_NAME, create_nna_report
 from supervision_data import cargar_registros_supervision, filtrar_registros, lista_albergues
 from workflow_integrations import (
     DEPLOYMENT_PACKAGE_NAME,
@@ -54,6 +55,7 @@ STATE = {
         "workbook": "pending",
         "workbook_drive": "pending",
         "package": "pending",
+        "nna_report": "pending",
     },
     "public_mode": None,
 }
@@ -150,6 +152,7 @@ def run_action(action: str, options: dict):
         "workbook": "Consolidación en Excel con Power Query",
         "workbook_drive": "Copia del Excel unificado a Google Drive",
         "package": "Paquete de despliegue local",
+        "nna_report": "Reporte de niñez y adolescencia",
     }
     try:
         config = load_config()
@@ -169,6 +172,7 @@ def run_action(action: str, options: dict):
                     workbook="pending",
                     workbook_drive="pending",
                     package="pending",
+                    nna_report="pending",
                 )
                 STATE.update(
                     steps=steps,
@@ -191,6 +195,9 @@ def run_action(action: str, options: dict):
         elif action == "workbook_drive":
             uploaded = upload_workbook_to_drive(config)
             message = f"Excel unificado copiado a Google Drive: {', '.join(uploaded)}."
+        elif action == "nna_report":
+            output_path = create_nna_report(config, unlinked)
+            message = f"Reporte de niñez y adolescencia generado: {output_path.name}."
         else:
             output_path = create_deployment_package()
             message = f"Paquete local generado: {output_path.name}."
@@ -311,6 +318,23 @@ class WorkflowHandler(BaseHTTPRequestHandler):
                 content,
                 {"Content-Disposition": f'attachment; filename="{DEPLOYMENT_PACKAGE_NAME}"'},
             )
+        elif route == "/api/nna-report":
+            status = public_status()
+            if status["steps"]["nna_report"] != "done":
+                self.send_json(409, {"error": "El reporte NNA todavía no fue generado."})
+                return
+            try:
+                path = configured_public_directory(load_config()) / NNA_REPORT_NAME
+                content = path.read_bytes()
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                self.send_json(404, {"error": f"No se encontró el reporte NNA generado: {error}"})
+                return
+            self.send_bytes(
+                200,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                content,
+                {"Content-Disposition": f'attachment; filename="{NNA_REPORT_NAME}"'},
+            )
         elif route == "/api/status":
             self.send_json(200, public_status())
         else:
@@ -388,6 +412,7 @@ class WorkflowHandler(BaseHTTPRequestHandler):
             "/api/create-workbook": "workbook",
             "/api/upload-workbook": "workbook_drive",
             "/api/create-deployment-package": "package",
+            "/api/create-nna-report": "nna_report",
         }
         action = routes.get(route)
         if action is None:
@@ -434,6 +459,11 @@ class WorkflowHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "El paquete no admite opciones."})
                 return
             options = {}
+        elif action == "nna_report":
+            if payload:
+                self.send_json(400, {"error": "El reporte NNA no admite opciones."})
+                return
+            options = {}
         else:
             self.send_json(404, {"error": "Recurso no encontrado."})
             return
@@ -444,6 +474,7 @@ class WorkflowHandler(BaseHTTPRequestHandler):
                 "workbook": ("drive", "Primero completa la copia de CSV públicos a Drive."),
                 "workbook_drive": ("workbook", "Primero crea el Excel unificado."),
                 "package": ("workbook_drive", "Primero copia el Excel unificado a Drive."),
+                "nna_report": ("workbook", "Primero crea el Excel unificado."),
             }
             prerequisite = prerequisites.get(action)
             if prerequisite and STATE["steps"][prerequisite[0]] != "done":
@@ -471,7 +502,10 @@ class WorkflowHandler(BaseHTTPRequestHandler):
                     workbook="pending",
                     workbook_drive="pending",
                     package="pending",
+                    nna_report="pending",
                 )
+            elif action == "workbook":
+                steps["nna_report"] = "pending"
             STATE.update(
                 steps=steps,
                 running=True,

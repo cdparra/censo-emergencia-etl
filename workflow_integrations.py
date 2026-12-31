@@ -25,6 +25,7 @@ DEPLOYMENT_FILES = (
     "desencriptar_pii.py",
     "proteccion_datos.py",
     "supervision_data.py",
+    "reporte_nna.py",
     "local_workflow.py",
     "workflow_integrations.py",
     "iniciar_flujo_local.bat",

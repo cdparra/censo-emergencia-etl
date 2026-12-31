@@ -57,7 +57,7 @@ otros atributos de los datos.
 
 ## Flujo local paso a paso
 
-Ejecute `iniciar_flujo_local.bat` y use la página local para realizar las operaciones en orden:
+Ejecute `iniciar_flujo_local.bat` y use la página local para realizar las operaciones:
 
 1. **Descarga y cifrado** ejecuta el ETL de Kobo. Los CSV personales se guardan cifrados. El checkbox
    controla si los identificadores públicos quedan desvinculados; por defecto está activado.
@@ -84,6 +84,12 @@ Ejecute `iniciar_flujo_local.bat` y use la página local para realizar las opera
    `iniciar_flujo_local.bat`.
 6. **Dashboard** abre la página local y carga el libro generado. También se puede abrir
    `dashboard/dashboard.html` directamente y seleccionar los datos manualmente.
+7. **Reporte NNA** genera `reporte_nna.xlsx` con las hojas Resumen, NNA por albergue,
+   Familias con NNA y Qué hacer. Incluye conteos agregados, no nombres, CI ni identificadores.
+
+El dashboard y el reporte NNA quedan disponibles inmediatamente después de crear el Excel
+unificado, sin esperar la copia a Drive ni el paquete de despliegue. El reporte se genera desde los
+CSV públicos locales y se puede volver a generar para actualizarlo.
 
 El servicio solo escucha en `127.0.0.1`. En modo vinculado, la página advierte antes de enviar CSV a
 Drive, porque sus identificadores permiten relacionarlos con datos restringidos. No guarde el
